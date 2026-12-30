@@ -206,13 +206,13 @@ INCIDENTS = {
 def is_fixed(name):
     """Fixed means the shop works again AND the real cause is gone."""
     wait_until_healthy()
-    problems = [check.replace("_", " ") for check in failed_shop_checks()]
+    problems = [f"this check fails: {check.replace('_', ' ')}" for check in failed_shop_checks()]
     try:
         INCIDENTS[name]["verify"]()
     except (AssertionError, KeyError, OSError, ValueError) as err:
         problems.append(str(err))
     for problem in problems:
-        print(f"      still broken: {problem}")
+        print(f"      {problem}")
     return not problems
 
 

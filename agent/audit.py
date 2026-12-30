@@ -107,6 +107,13 @@ def show(run):
             arguments = " ".join(f"{k}={v}" for k, v in entry["arguments"].items())
             print(f"\n{entry['time'][11:19]}  {entry['tool']} {arguments}")
             print(f"          why: {entry['reason']}")
+        elif entry["event"] == "alert":
+            print(f"\n{entry['time'][11:19]}  ALERT: {entry['text']}")
+        elif entry["event"] == "approval":
+            print(f"\n{entry['time'][11:19]}  a person said {'YES' if entry['allowed'] else 'NO'}"
+                  f" to {entry['tool']}")
+        elif entry["event"] == "report":
+            print(f"\n{entry['time'][11:19]}  REPORT ({entry['outcome']}, ${entry['cost_usd']:.4f})\n{entry['text']}")
         else:
             first_line = (entry["output"].strip().splitlines() or ["(empty)"])[0]
             status = "ok" if entry["ok"] else "REFUSED OR FAILED"

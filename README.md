@@ -2,7 +2,7 @@
 
 An AI agent that investigates a broken app, finds the cause and proposes a tested fix.
 
-**Status: Step 3 of 8.** The shop, three incidents and the agent's tools exist so far. There is no agent yet. See [ROADMAP.md](ROADMAP.md).
+**Status: Step 4 of 8.** The agent works on three incidents. It hasn't been measured properly yet. See [ROADMAP.md](ROADMAP.md).
 
 ## The demo shop
 
@@ -149,6 +149,29 @@ hand, and show everything the tools were asked to do and why.
 - Every call needs a reason. It is written to the audit log **before** the tool runs.
 - Each line of the log includes a hash of the line before it, so edits are noticed.
 
+## The agent
+
+The agent is Claude Haiku 5.5 in a loop: it asks for a tool, reads the result, and
+repeats until it can write a report. To let it use Claude, install Anthropic's
+[`ant` tool](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart) and
+sign in once with `ant auth login`. (An `ANTHROPIC_API_KEY` in `.env` works too. Git
+ignores that file.)
+
+Break the shop, then give the agent the alert and nothing else:
+
+```bash
+python scripts/incident.py break checkout-down
+python agent/agent.py "Customers can see products, but every order fails immediately."
+python scripts/incident.py check checkout-down
+```
+
+- It asks you before it changes anything. Anything except `yes` or `y` means no.
+- One run stops at about $0.10 or 25 steps.
+- An API key, if you use one, is never passed to the tools.
+
+`python scripts/check_agent.py` checks these rules with a stand-in for Claude, so it's
+free. It should say `8 of 8 checks passed`.
+
 ## Problems
 
 | You see | Do this |
@@ -172,4 +195,6 @@ scripts/check_tools.py   checks the agent's tools (contains the answers)
 agent/server.py          the tools
 agent/audit.py           the audit log
 agent/call.py            use the tools by hand
+agent/agent.py           the AI agent
+scripts/check_agent.py   checks the agent's safety rules for free
 ```

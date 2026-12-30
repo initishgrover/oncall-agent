@@ -6,10 +6,10 @@ One step at a time. A step is finished when its check passes **and** you can exp
   Check: `check_shop.py` passes 6 of 6 on your computer.
 - [x] **2. First three incidents** - scripts that break the shop in realistic ways, and a check for each fix.
   Check: `incident.py test` says 3 of 3, and you have solved at least one by hand.
-- [ ] **3. MCP tools and audit log** - tools for reading logs, metrics and code, with every call recorded.
+- [x] **3. MCP tools and audit log** - tools for reading logs, metrics and code, with every call recorded.
   Check: `check_tools.py` passes 19 of 19, and you can solve an incident by hand using only the tools.
 - [ ] **4. The agent** - one agent that investigates and proposes a fix. *Needs an API key from here on.*
-  Check: it solves at least one incident without help.
+  Check: `check_agent.py` passes 8 of 8, and it solves at least one incident without help.
 - [ ] **5. Evaluation** - runs every incident and records success rate, cost and time. Grow to 50 incidents.
   Check: one command prints a score, and a worse prompt lowers it.
 - [ ] **6. Secure RAG** - search over code and past incidents, plus prompt-injection attacks hidden in logs.
@@ -42,3 +42,11 @@ One step at a time. A step is finished when its check passes **and** you can exp
 3. Why is a request written to the audit log before the tool runs, not after?
 4. What does the chain of hashes prove, and what can't it prove?
 5. Why might the agent's stated reason not be its real reason?
+
+## Can you explain it? (Step 4)
+
+1. What is sent to Claude on each step, and why does the conversation keep growing?
+2. Why is the approval rule in the code and not only in the instructions?
+3. Why does a tool that isn't marked read-only need approval, even if we forgot to mark it?
+4. Why must all the tool results from one reply go back together?
+5. How could a log line trick the agent, and what stops the damage today?
