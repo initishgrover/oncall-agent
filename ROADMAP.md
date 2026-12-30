@@ -4,10 +4,10 @@ One step at a time. A step is finished when its check passes **and** you can exp
 
 - [x] **1. Demo shop** - three services and a database.
   Check: `check_shop.py` passes 6 of 6 on your computer.
-- [ ] **2. First three incidents** - scripts that break the shop in realistic ways, and a check for each fix.
+- [x] **2. First three incidents** - scripts that break the shop in realistic ways, and a check for each fix.
   Check: `incident.py test` says 3 of 3, and you have solved at least one by hand.
 - [ ] **3. MCP tools and audit log** - tools for reading logs, metrics and code, with every call recorded.
-  Check: you can solve an incident by hand using only the tools.
+  Check: `check_tools.py` passes 19 of 19, and you can solve an incident by hand using only the tools.
 - [ ] **4. The agent** - one agent that investigates and proposes a fix. *Needs an API key from here on.*
   Check: it solves at least one incident without help.
 - [ ] **5. Evaluation** - runs every incident and records success rate, cost and time. Grow to 50 incidents.
@@ -34,3 +34,11 @@ One step at a time. A step is finished when its check passes **and** you can exp
 3. In `checkout-hangs`, why can stock go down for orders the customer was told had failed?
 4. In `sold-out-error`, why is removing the database rule a bad fix even though the error disappears?
 5. Why does `check` test for the real cause as well as whether the shop works?
+
+## Can you explain it? (Step 3)
+
+1. Why give the agent nine narrow tools and not one "run any command" tool?
+2. Why is it safer for Postgres to refuse a DELETE than for our code to search for the word DELETE?
+3. Why is a request written to the audit log before the tool runs, not after?
+4. What does the chain of hashes prove, and what can't it prove?
+5. Why might the agent's stated reason not be its real reason?

@@ -2,7 +2,7 @@
 
 An AI agent that investigates a broken app, finds the cause and proposes a tested fix.
 
-**Status: Step 2 of 8.** The demo shop and three incidents exist so far. There is no agent yet. See [ROADMAP.md](ROADMAP.md).
+**Status: Step 3 of 8.** The shop, three incidents and the agent's tools exist so far. There is no agent yet. See [ROADMAP.md](ROADMAP.md).
 
 ## The demo shop
 
@@ -26,34 +26,46 @@ customer -> gateway -> orders -> inventory
 You need Docker Desktop, open and running.
 
 ```bash
-docker compose up -d --build --wait    # start (the first time takes a few minutes)
-python3 scripts/check_shop.py          # should say: 6 of 6 checks passed
+docker compose up -d --build --wait
+python3 scripts/check_shop.py
 ```
+
+The first start takes a few minutes. The check should say `6 of 6 checks passed`.
 
 Try it in the browser: http://localhost:8000/products and http://localhost:8000/docs
 
-```bash
-docker compose logs -f                 # watch the logs (Ctrl+C stops watching)
-docker compose down                    # stop, keep the data
-docker compose down -v                 # stop and reset the data
-```
+| Command | What it does |
+|---|---|
+| `docker compose logs -f` | Watch the logs (Ctrl+C stops watching) |
+| `docker compose down` | Stop, keep the data |
+| `docker compose down -v` | Stop and reset the data |
 
 ## Break it by hand
 
 This is the job our agent will learn to do.
 
-```bash
-# 1. Break the shop
-docker compose stop inventory
+**1.** Break the shop:
 
-# 2. Place an order. It fails with a 503.
+```bash
+docker compose stop inventory
+```
+
+**2.** Place an order. It fails with a 503:
+
+```bash
 curl -H 'X-Request-ID: my-test-1' -H 'Content-Type: application/json' \
      -d '{"product_id": 1, "quantity": 1}' http://localhost:8000/orders
+```
 
-# 3. Investigate: follow that one request through every service
+**3.** Investigate, by following that one request through every service:
+
+```bash
 docker compose logs --no-log-prefix | grep my-test-1
+```
 
-# 4. Fix it, wait a few seconds, then check
+**4.** Fix it, wait a few seconds, then check:
+
+```bash
 docker compose start inventory
 python3 scripts/check_shop.py
 ```
@@ -71,12 +83,12 @@ Three realistic failures, each with a check that proves it's fixed:
 | `checkout-hangs` | Orders hang and then fail. Soon the product list fails too. |
 | `sold-out-error` | Most orders work, but a few get a server error. |
 
-```bash
-python3 scripts/incident.py test                    # should say: 3 of 3 incidents work
-python3 scripts/incident.py break checkout-down     # break the shop
-python3 scripts/incident.py check checkout-down     # is it fixed yet?
-python3 scripts/incident.py fix checkout-down       # give up and apply the known fix
-```
+| Command | What it does |
+|---|---|
+| `python3 scripts/incident.py test` | Breaks and fixes all three. Should say `3 of 3 incidents work`. |
+| `python3 scripts/incident.py break checkout-down` | Break the shop |
+| `python3 scripts/incident.py check checkout-down` | Is it fixed yet? |
+| `python3 scripts/incident.py fix checkout-down` | Give up and apply the known fix |
 
 Try solving them before you read `scripts/incident.py`, because it contains the answers.
 Useful places to look:
@@ -90,6 +102,52 @@ docker compose exec db psql -U shop -d shop -c "SELECT pid, state, wait_event_ty
 ```
 
 An incident counts as fixed only if the shop works **and** the real cause is gone.
+
+## The agent's tools
+
+The agent can't run commands. It can only use nine tools, which it reaches through
+[MCP](https://modelcontextprotocol.io), a standard way to give tools to an AI model:
+
+| Tool | What it does |
+|---|---|
+| `list_services` | What is running, and is it healthy? |
+| `get_logs` | Read or search a service's logs |
+| `get_metrics` | Requests, errors and speed |
+| `get_settings` | Settings now, next to what `docker-compose.yml` says |
+| `read_code` | The running code, or the version in the repo |
+| `list_database_sessions` | Who is connected, and who is blocking whom |
+| `query_database` | Read-only SQL |
+| `redeploy_service` | **Changes the shop:** go back to the repo's version |
+| `end_database_session` | **Changes the shop:** end a forgotten transaction |
+
+Set them up once (needs Python 3.11 or newer):
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r agent/requirements.txt
+docker compose up -d --wait
+docker compose exec -T db psql -U shop -d shop < db/agent_role.sql
+```
+
+Run `source .venv/bin/activate` again whenever you open a new terminal. Then:
+
+```bash
+python scripts/check_tools.py
+python agent/call.py
+python agent/call.py get_logs service=orders errors_only=true reason="orders are failing"
+python agent/audit.py
+```
+
+These check the tools (it should say `19 of 19 checks passed`), list them, use one by
+hand, and show everything the tools were asked to do and why.
+
+### What keeps it safe
+
+- There is no "run any command" tool, and only listed service names are accepted.
+- SQL runs as a database user that can only read. Postgres enforces that, not our code.
+- Every call needs a reason. It is written to the audit log **before** the tool runs.
+- Each line of the log includes a hash of the line before it, so edits are noticed.
 
 ## Problems
 
@@ -105,8 +163,13 @@ An incident counts as fixed only if the shop works **and** the real cause is gon
 ```
 docker-compose.yml       how the four containers fit together
 db/init.sql              the tables and starting products
+db/agent_role.sql        the read-only database user for the agent
 services/common.py       logs, request IDs, metrics, calls between services
 services/*/main.py       the three services
 scripts/check_shop.py    checks that the shop works
 scripts/incident.py      breaks the shop and checks the fix (contains the answers)
+scripts/check_tools.py   checks the agent's tools (contains the answers)
+agent/server.py          the tools
+agent/audit.py           the audit log
+agent/call.py            use the tools by hand
 ```
