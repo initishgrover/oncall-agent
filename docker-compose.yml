@@ -1,0 +1,75 @@
+# The demo shop:  you -> gateway -> orders -> inventory -> Postgres
+name: oncall-shop
+
+# Settings shared by all three services.
+x-service: &service
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+    interval: 5s
+    timeout: 4s
+    retries: 5
+    start_period: 5s
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: shop   # demo only: the database isn't reachable from outside Docker
+      POSTGRES_DB: shop
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # -h forces a network check, so it only passes once the real server is up
+      # (during first-time setup Postgres runs a temporary one without networking).
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U shop -d shop"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  inventory:
+    <<: *service
+    build:
+      context: ./services
+      args: {SERVICE: inventory}
+    environment:
+      SERVICE_NAME: inventory
+      DATABASE_URL: postgresql://shop:shop@db:5432/shop
+      DB_POOL_SIZE: "5"
+    depends_on:
+      db: {condition: service_healthy}
+
+  orders:
+    <<: *service
+    build:
+      context: ./services
+      args: {SERVICE: orders}
+    environment:
+      SERVICE_NAME: orders
+      DATABASE_URL: postgresql://shop:shop@db:5432/shop
+      DB_POOL_SIZE: "5"
+      INVENTORY_URL: http://inventory:8000
+    depends_on:
+      db: {condition: service_healthy}
+      inventory: {condition: service_healthy}
+
+  gateway:
+    <<: *service
+    build:
+      context: ./services
+      args: {SERVICE: gateway}
+    environment:
+      SERVICE_NAME: gateway
+      ORDERS_URL: http://orders:8000
+      INVENTORY_URL: http://inventory:8000
+    ports:
+      # 127.0.0.1 means only this computer can reach it, not the whole Wi-Fi network.
+      - "127.0.0.1:${SHOP_PORT:-8000}:8000"
+    depends_on:
+      orders: {condition: service_healthy}
+      inventory: {condition: service_healthy}
+
+volumes:
+  db-data:
