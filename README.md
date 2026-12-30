@@ -2,7 +2,7 @@
 
 An AI agent that investigates a broken app, finds the cause and proposes a tested fix.
 
-**Status: Step 1 of 8.** Only the demo shop exists so far. See [ROADMAP.md](ROADMAP.md).
+**Status: Step 2 of 8.** The demo shop and three incidents exist so far. There is no agent yet. See [ROADMAP.md](ROADMAP.md).
 
 ## The demo shop
 
@@ -61,6 +61,36 @@ python3 scripts/check_shop.py
 In step 3, the gateway only says "503". The orders service gives the real reason: its
 call to inventory failed. The first service to complain is often not the one that broke.
 
+## Incidents
+
+Three realistic failures, each with a check that proves it's fixed:
+
+| Incident | What customers see |
+|---|---|
+| `checkout-down` | Products load, but every order fails immediately. |
+| `checkout-hangs` | Orders hang and then fail. Soon the product list fails too. |
+| `sold-out-error` | Most orders work, but a few get a server error. |
+
+```bash
+python3 scripts/incident.py test                    # should say: 3 of 3 incidents work
+python3 scripts/incident.py break checkout-down     # break the shop
+python3 scripts/incident.py check checkout-down     # is it fixed yet?
+python3 scripts/incident.py fix checkout-down       # give up and apply the known fix
+```
+
+Try solving them before you read `scripts/incident.py`, because it contains the answers.
+Useful places to look:
+
+```bash
+docker compose ps
+docker compose logs --no-log-prefix orders | grep ERROR
+docker compose exec orders printenv
+docker compose exec inventory cat main.py
+docker compose exec db psql -U shop -d shop -c "SELECT pid, state, wait_event_type, query FROM pg_stat_activity WHERE datname = 'shop'"
+```
+
+An incident counts as fixed only if the shop works **and** the real cause is gone.
+
 ## Problems
 
 | You see | Do this |
@@ -78,4 +108,5 @@ db/init.sql              the tables and starting products
 services/common.py       logs, request IDs, metrics, calls between services
 services/*/main.py       the three services
 scripts/check_shop.py    checks that the shop works
+scripts/incident.py      breaks the shop and checks the fix (contains the answers)
 ```
