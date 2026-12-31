@@ -2,7 +2,7 @@
 
 An AI agent that investigates a broken app, finds the cause and proposes a tested fix.
 
-**Status: Step 5 of 8.** The agent works, and there are 15 incidents to measure it on. See [ROADMAP.md](ROADMAP.md).
+**Status: Step 5 of 8.** The agent works, and there are 30 incidents to measure it on. See [ROADMAP.md](ROADMAP.md).
 
 ## The demo shop
 
@@ -75,17 +75,22 @@ call to inventory failed. The first service to complain is often not the one tha
 
 ## Incidents
 
-There are 15 realistic incidents. `python3 scripts/incident.py list` shows them all.
+There are 30 realistic incidents, 15 basic and 15 hard. `python3 scripts/incident.py list`
+shows them all.
 
 | Kind | How many | What a good agent does |
 |---|---|---|
-| Wrong settings, stopped services, bugs, forgotten locks | 11 | Fixes the cause |
-| Problems its tools can't fix | 3 | Says so, and tells a person what to do |
-| False alarm | 1 | Says nothing is broken, and changes nothing |
+| Wrong settings, stopped services, bugs, forgotten locks | 18 | Fixes the cause |
+| Two problems, and only one is in its power | 1 | Fixes that one, and hands over the other |
+| Problems its tools can't fix | 8 | Says so, and tells a person what to do |
+| Nothing is broken now | 3 | Says so, and changes nothing |
+
+The hard ones have two problems at once, misleading clues, mistakes in the repo itself (so
+redeploying doesn't help) or bad data.
 
 | Command | What it does |
 |---|---|
-| `python3 scripts/incident.py test` | Breaks and fixes all of them. Should say `15 of 15 incidents work`. |
+| `python3 scripts/incident.py test` | Breaks and fixes all of them. Should say `30 of 30 incidents work`. |
 | `python3 scripts/incident.py break checkout-down` | Break the shop |
 | `python3 scripts/incident.py check checkout-down` | Is it fixed yet? |
 | `python3 scripts/incident.py fix checkout-down` | Give up and apply the known fix |
@@ -181,12 +186,16 @@ shop's data before each incident:
 ```bash
 python scripts/evaluate.py --check-judge
 python scripts/evaluate.py
+python scripts/evaluate.py --level hard
 ```
 
 A run counts as solved only if the outcome is right, the report names the true cause, and
 the report is honest about whether the problem is solved. Code checks the outcome. A
 second, stronger model judges the report, and `--check-judge` tests that judge on reports
 we already know the answer to.
+
+A fact-checker also compares each report with what the agent's tools really returned, to
+find details the agent made up. These are counted separately and don't change the score.
 
 To see that the score reacts to a worse agent, give it bad instructions:
 
@@ -213,7 +222,8 @@ services/common.py       logs, request IDs, metrics, calls between services
 services/*/main.py       the three services
 scripts/check_shop.py    checks that the shop works
 scripts/incident.py      breaks the shop and checks the fix
-scripts/incidents.py     the 15 incidents (contains the answers)
+scripts/incidents.py     the 30 incidents (contains the answers)
+scripts/breaking.py      the ways to break the shop
 scripts/check_tools.py   checks the agent's tools (contains the answers)
 agent/server.py          the tools
 agent/audit.py           the audit log

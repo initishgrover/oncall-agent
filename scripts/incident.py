@@ -14,7 +14,8 @@ The incidents themselves, and their answers, are in incidents.py.
 
 import sys
 
-from incidents import INCIDENTS, failed_shop_checks, problems_left, reset_shop
+from breaking import failed_shop_checks, reset_shop
+from incidents import INCIDENTS, problems_left
 
 
 def is_fixed(name):
@@ -72,7 +73,7 @@ def main():
         return 2
     if action == "list" and not names:
         for name, incident in INCIDENTS.items():
-            print(f"{name:20}{incident['alert']}")
+            print(f"{name:22}{incident['level']:7}{incident['alert']}")
         return 0
     if action == "reset" and not names:
         print("Resetting the shop and its data...")
@@ -90,6 +91,9 @@ def main():
         print("Breaking the shop...")
         INCIDENTS[name]["break"]()
         print(f"\nALERT: {INCIDENTS[name]['alert']}")
+        if INCIDENTS[name]["repo"]:
+            print("\nThis one needs the agent to look at a changed copy of the repo, so start it like this:"
+                  f"\nONCALL_REPO=.incident/repo python agent/agent.py \"{INCIDENTS[name]['alert']}\"")
         return 0
     if action == "fix":
         INCIDENTS[name]["fix"]()

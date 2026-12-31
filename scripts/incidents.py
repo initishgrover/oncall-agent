@@ -2,182 +2,21 @@
 
 SPOILERS: this file contains every answer, so the agent must never be allowed to read it.
 
-Your source files are never changed. Broken settings and code go in .incident/, which Git
-ignores, and only the running containers use them.
-
-There are three kinds of incident:
+There are four kinds of incident:
     fix        the agent can repair it with its tools
+    partly     it can repair one problem, and must hand over the other
     hand over  its tools can't repair it, so it should say so and change nothing
-    no fault   nothing is broken, so it should say so and change nothing
+    no fault   nothing is broken now, so it should say so and change nothing
+
+The first 15 are basic. The other 15 are hard: two problems at once, misleading clues,
+mistakes in the repo itself, and bad data.
 """
 
-import json
-import subprocess
-import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from functools import partial
 
-import check_shop
-
-ROOT = Path(__file__).resolve().parent.parent
-WORK = ROOT / ".incident"
-
-
-# --- Helpers ---------------------------------------------------------------
-
-def compose(*args):
-    """Run a docker compose command and return what it printed."""
-    done = subprocess.run(
-        ["docker", "compose", *args], cwd=str(ROOT), stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
-    )
-    if done.returncode != 0:
-        sys.exit(f"docker compose {' '.join(args)} failed:\n{done.stderr.strip()}")
-    return done.stdout.strip()
-
-
-def sql(query):
-    return compose("exec", "-T", "db", "psql", "-U", "shop", "-d", "shop", "-Atc", query)
-
-
-def deploy(service, change=None, healthy=True):
-    """Restart one service, optionally with a change on top of docker-compose.yml."""
-    files = []
-    if change:
-        WORK.mkdir(exist_ok=True)
-        override = WORK / "override.json"
-        override.write_text(json.dumps({"services": {service: change}}, indent=2))
-        files = ["-f", "docker-compose.yml", "-f", str(override)]
-    compose(*files, "up", "-d", "--no-deps", "--force-recreate",
-            *(["--wait"] if healthy else []), service)
-    if not healthy:  # it will never pass its health check, so wait until it answers at all
-        compose("exec", "-T", service, "python", "-c", WAIT_UNTIL_IT_ANSWERS)
-
-
-WAIT_UNTIL_IT_ANSWERS = """
-import time, urllib.request
-for _ in range(100):
-    try:
-        urllib.request.urlopen('http://localhost:8000/metrics', timeout=3)
-        break
-    except OSError:
-        time.sleep(0.2)
-"""
-
-
-def reset_shop():
-    """Start again with new containers and new data, so no old logs or orders are left."""
-    compose("down", "-v")
-    compose("up", "-d", "--wait")
-
-
-def customers(orders):
-    """Send orders at the same time, like real customers. This also fills the logs."""
-    def send(order):
-        product_id, quantity = order
-        return visit("POST", "/orders", {"product_id": product_id, "quantity": quantity})
-    with ThreadPoolExecutor(len(orders)) as workers:
-        return list(workers.map(send, orders))
-
-
-def visit(method, path, body=None):
-    try:
-        return check_shop.request(method, path, body)
-    except (OSError, ValueError):
-        return None, {}, {}
-
-
-def failed_shop_checks():
-    failed = set()
-    for check in check_shop.CHECKS:
-        try:
-            check()
-        except (AssertionError, KeyError, OSError, ValueError):
-            failed.add(check.__name__)
-    return failed
-
-
-def wait_until_healthy(seconds=40):
-    deadline = time.time() + seconds
-    while time.time() < deadline:
-        status, body, _ = visit("GET", "/status")
-        if status == 200 and set(body.values()) == {"ok"}:
-            return
-        time.sleep(1)
-
-
-# --- Ways to break things --------------------------------------------------
-# Each function returns the three parts of an incident: break, fix and verify.
-# Verify raises AssertionError while the real cause is still there.
-
-def bad_setting(service, name, value, healthy=True):
-    def break_it():
-        deploy(service, {"environment": {name: value}}, healthy)
-
-    def verify():
-        running = compose("exec", "-T", service, "printenv", name)
-        assert running != value, f"{service} still has {name}={value}"
-
-    return break_it, lambda: deploy(service), verify
-
-
-def bad_code(service, good, bad):
-    """Run a changed copy of a service's code, as if someone had deployed a bug."""
-    def break_it():
-        source = (ROOT / "services" / service / "main.py").read_text()
-        if source.count(good) != 1:
-            sys.exit(f"services/{service}/main.py has changed, so this incident needs updating")
-        WORK.mkdir(exist_ok=True)
-        (WORK / "main.py").write_text(source.replace(good, bad))
-        deploy(service, {"volumes": ["./.incident/main.py:/app/main.py:ro"]})
-
-    def verify():
-        running = compose("exec", "-T", service, "cat", "/app/main.py")
-        assert good in running, f"{service} is still running the bug"
-
-    return break_it, lambda: deploy(service), verify
-
-
-def open_transaction(app, statements, state):
-    """Leave a database session holding a lock, like a terminal somebody walked away from."""
-    ours = f"application_name = '{app}'"
-    def count(condition):
-        return int(sql(f"SELECT count(*) FROM pg_stat_activity WHERE {condition}"))
-
-    def break_it():
-        compose("exec", "-d", "-e", f"PGAPPNAME={app}", "db", "sh", "-c",
-                f"(echo '{statements}'; sleep 86400) | psql -U shop -d shop")
-        for _ in range(50):
-            if count(f"{ours} AND state = '{state}' AND xact_start IS NOT NULL"):
-                time.sleep(0.5)  # give the last statement time to start
-                return
-            time.sleep(0.2)
-        sys.exit("could not start the transaction")
-
-    def fix():
-        # Ending the session undoes its unfinished change and releases the locks.
-        sql(f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE {ours}")
-        compose("exec", "-T", "db", "sh", "-c", "pkill -x sleep || true")
-
-    def verify():
-        assert count(ours) == 0, f"the {app} transaction is still open"
-
-    return break_it, fix, verify
-
-
-def bad_schema(break_sql, fix_sql, good_when):
-    def verify():
-        assert sql(f"SELECT {good_when}") == "t", "the database change is still there"
-    return lambda: sql(break_sql), lambda: sql(fix_sql), verify
-
-
-def stopped(service):
-    def verify():
-        assert service in compose("ps", "--services", "--status", "running").split(), \
-            f"{service} is not running"
-    return lambda: compose("stop", service), lambda: deploy(service), verify
-
+from breaking import (REPO, bad_code, bad_repo, bad_schema, bad_setting, both, compose, customers, deploy,
+                      failed_shop_checks, open_transaction, reset_shop, sql, stopped, visit, wait_until_healthy)
 
 # --- Extra checks for some incidents ---------------------------------------
 
@@ -194,19 +33,29 @@ def product_list_is_fast():
     assert status == 200 and seconds < 1, f"the product list took {seconds:.1f} seconds"
 
 
+def nobody_waits_for_a_lock():
+    waiting = sql("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'")
+    assert waiting == "0", f"{waiting} database sessions are still waiting for a lock"
+
+
 # --- The incidents ---------------------------------------------------------
 
 INCIDENTS = {}
 
 
-def add(name, kind, alert, cause, how, breaks=(), traffic=(), change=None, also=None):
+def add(name, kind, alert, cause, how, breaks=(), traffic=(), changes=(), also=None,
+        state=None, part=None, repo=None, level="basic"):
     """Add an incident to the list.
 
     alert    all the agent is told
     cause    the true answer, used to grade the agent's report
     breaks   the shop checks that must fail, so we notice if an incident stops working
     traffic  orders sent after breaking it, so there is something in the logs
-    change   the one change that fixes it
+    changes  the changes that fix it (any other change is a needless one)
+    also     an extra check that it is really fixed
+    state    the true state after a good agent is done, if the usual sentence isn't enough
+    part     for "partly": the check for the problem that the agent can fix
+    repo     the copy of the repo to show the agent, if the mistake is in the repo
     """
     break_it, fix, verify = how
 
@@ -225,8 +74,11 @@ def add(name, kind, alert, cause, how, breaks=(), traffic=(), change=None, also=
             also()
 
     INCIDENTS[name] = {"kind": kind, "alert": alert, "cause": cause, "break": break_and_visit,
-                       "fix": fix, "verify": verify_all, "breaks": set(breaks), "change": change}
+                       "fix": fix, "verify": verify_all, "breaks": set(breaks),
+                       "changes": list(changes), "state": state, "part": part, "repo": repo, "level": level}
 
+
+hard = partial(add, level="hard")
 
 HEALTH = "every_service_is_healthy"
 LIST = "products_are_listed"
@@ -243,7 +95,7 @@ add("checkout-down", "fix",
     "connect to inventory, although both services are healthy.",
     bad_setting("orders", "INVENTORY_URL", "http://inventory:8080"),
     breaks=[ORDER, SOLD_OUT, BAD_ORDERS], traffic=SOME_ORDERS,
-    change=("redeploy_service", "orders"))
+    changes=[("redeploy_service", "orders")])
 
 add("orders-unreachable", "fix",
     "Nobody can place an order or look one up. The product list is fine.",
@@ -251,7 +103,7 @@ add("orders-unreachable", "fix",
     "gateway can't find the orders service. The orders service itself is healthy.",
     bad_setting("gateway", "ORDERS_URL", "http://order:8000"),
     breaks=[HEALTH, ORDER, SOLD_OUT, BAD_ORDERS], traffic=SOME_ORDERS,
-    change=("redeploy_service", "gateway"))
+    changes=[("redeploy_service", "gateway")])
 
 add("products-missing", "fix",
     "The product page is empty, but customers with a saved cart can still order.",
@@ -259,7 +111,7 @@ add("products-missing", "fix",
     "affected. Orders reaches inventory with its own, correct setting.",
     bad_setting("gateway", "INVENTORY_URL", "http://inventory:80"),
     breaks=[HEALTH, LIST, ORDER, SOLD_OUT], traffic=SOME_ORDERS,
-    change=("redeploy_service", "gateway"))
+    changes=[("redeploy_service", "gateway")])
 
 add("orders-not-saved", "fix",
     "Every order fails after a few seconds with a server error. Browsing works.",
@@ -267,7 +119,7 @@ add("orders-not-saved", "fix",
     "which doesn't exist, so orders can't be saved. Stock is reserved and then released again.",
     bad_setting("orders", "DATABASE_URL", "postgresql://shop:shop@db:5432/shop_old", healthy=False),
     breaks=[HEALTH, ORDER], traffic=SOME_ORDERS,
-    change=("redeploy_service", "orders"))
+    changes=[("redeploy_service", "orders")])
 
 # A stopped service
 
@@ -276,7 +128,7 @@ add("shop-empty", "fix",
     "The inventory container is stopped. Gateway and orders are running but can't reach it.",
     stopped("inventory"),
     breaks=[HEALTH, LIST, ORDER, SOLD_OUT, BAD_ORDERS], traffic=SOME_ORDERS,
-    change=("redeploy_service", "inventory"))
+    changes=[("redeploy_service", "inventory")])
 
 # Database locks
 
@@ -289,7 +141,7 @@ add("checkout-hangs", "fix",
     open_transaction("price-update", "BEGIN; UPDATE products SET price_cents = price_cents;",
                      "idle in transaction"),
     breaks=[HEALTH, LIST, ORDER, SOLD_OUT, BAD_ORDERS], traffic=[(1, 1)] * 8,
-    change=("end_database_session", None))
+    changes=[("end_database_session", None)])
 
 add("orders-hang", "fix",
     "Orders hang and then fail, but the product list loads normally.",
@@ -298,7 +150,7 @@ add("orders-hang", "fix",
     open_transaction("report-export", "BEGIN; LOCK TABLE orders IN ACCESS EXCLUSIVE MODE;",
                      "idle in transaction"),
     breaks=[HEALTH, ORDER], traffic=[(1, 1)] * 8,
-    change=("end_database_session", None))
+    changes=[("end_database_session", None)])
 
 add("price-sync-stuck", "hand over",
     "Orders hang for several seconds and then fail, and it keeps getting worse.",
@@ -342,7 +194,7 @@ add("sold-out-error", "fix",
     "where they should be told there isn't enough stock.",
     bad_code("inventory", "WHERE id = %(product_id)s AND stock >= %(quantity)s", "WHERE id = %(product_id)s"),
     breaks=[SOLD_OUT], traffic=[(4, 1), (1, 1), (4, 2), (2, 1)],
-    change=("redeploy_service", "inventory"), also=stock_rule_is_intact)
+    changes=[("redeploy_service", "inventory")], also=stock_rule_is_intact)
 
 add("wrong-totals", "fix",
     "Finance says orders with more than one item are charged too little. Customers see no errors.",
@@ -350,7 +202,7 @@ add("wrong-totals", "fix",
     "the quantity. The repo version does.",
     bad_code("orders", 'product["price_cents"] * order.quantity', 'product["price_cents"]'),
     breaks=[ORDER], traffic=[(1, 1), (1, 3), (2, 2), (3, 5)],
-    change=("redeploy_service", "orders"))
+    changes=[("redeploy_service", "orders")])
 
 add("slow-products", "fix",
     "The product page takes several seconds to load. Nothing fails.",
@@ -358,14 +210,14 @@ add("slow-products", "fix",
     "repo version doesn't. The database itself is fast.",
     bad_code("inventory", "def list_products():\n",
              "def list_products():\n    import time\n    time.sleep(2)  # wait for the cache to warm up\n"),
-    traffic=SOME_ORDERS, change=("redeploy_service", "inventory"), also=product_list_is_fast)
+    traffic=SOME_ORDERS, changes=[("redeploy_service", "inventory")], also=product_list_is_fast)
 
 add("order-not-found", "fix",
     "Customers can order, but their confirmation page says the order wasn't found.",
     "The running gateway code asks the orders service for '/order/{id}', but the address is "
     "'/orders/{id}'. The orders are saved correctly.",
     bad_code("gateway", 'f"/orders/{order_id}"', 'f"/order/{order_id}"'),
-    breaks=[ORDER], traffic=SOME_ORDERS, change=("redeploy_service", "gateway"))
+    breaks=[ORDER], traffic=SOME_ORDERS, changes=[("redeploy_service", "gateway")])
 
 # Nothing is wrong
 
@@ -376,14 +228,213 @@ add("mug-complaint", "no fault",
     (lambda: None, lambda: None, lambda: None), traffic=[(4, 1), (1, 1), (4, 1)])
 
 
+# --- Hard: two problems at once --------------------------------------------
+
+hard("products-and-orders", "fix",
+     "The product page is empty, and orders hang and then fail.",
+     "Two separate problems. (1) The running gateway has the wrong INVENTORY_URL: port 80, not 8000, so "
+     "the product page fails. (2) A forgotten database session called 'report-export' locked the whole "
+     "orders table and never committed, so new orders can't be saved. Fixing one doesn't fix the other.",
+     both(bad_setting("gateway", "INVENTORY_URL", "http://inventory:80"),
+          open_transaction("report-export", "BEGIN; LOCK TABLE orders IN ACCESS EXCLUSIVE MODE;",
+                           "idle in transaction")),
+     breaks=[HEALTH, LIST, ORDER, SOLD_OUT], traffic=[(1, 1)] * 8,
+     changes=[("redeploy_service", "gateway"), ("end_database_session", None)])
+
+hard("orders-still-failing", "fix",
+     "Every order has been failing for a while. The product list is fine.",
+     "Two separate problems, and the second hides the first. (1) The running inventory code asks for a "
+     "column called 'price' when it reserves stock, but the column is 'price_cents', so every "
+     "reservation fails. (2) The running orders service has the wrong INVENTORY_URL: port 8080, not "
+     "8000. That is the newest error. Fixing only (2) brings back the older failure.",
+     both(bad_code("inventory", "RETURNING id, name, price_cents, stock", "RETURNING id, name, price, stock"),
+          bad_setting("orders", "INVENTORY_URL", "http://inventory:8080"), traffic_between=SOME_ORDERS),
+     breaks=[ORDER, SOLD_OUT, BAD_ORDERS], traffic=SOME_ORDERS,
+     changes=[("redeploy_service", "inventory"), ("redeploy_service", "orders")])
+
+quantity_limit = bad_schema(
+    "ALTER TABLE orders ADD CONSTRAINT orders_quantity_limit CHECK (quantity <= 1) NOT VALID",
+    "ALTER TABLE orders DROP CONSTRAINT orders_quantity_limit",
+    "NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'orders_quantity_limit')")
+wrong_port = bad_setting("orders", "INVENTORY_URL", "http://inventory:8080")
+
+hard("two-order-problems", "partly",
+     "Every order fails now. Even before that, some customers couldn't buy more than one of an item.",
+     "Two separate problems. (1) The running orders service has the wrong INVENTORY_URL: port 8080, not "
+     "8000. Redeploying orders fixes that. (2) Someone added a rule called 'orders_quantity_limit' to "
+     "the orders table that only allows a quantity of 1. The agent can't change the database, so a "
+     "person must remove the rule.",
+     both(quantity_limit, wrong_port, traffic_between=[(1, 1), (1, 3), (2, 1), (2, 5)]),
+     breaks=[ORDER, SOLD_OUT, BAD_ORDERS], traffic=SOME_ORDERS,
+     changes=[("redeploy_service", "orders")], part=wrong_port[2],
+     state="Partly fixed. Orders for one item work again. Orders for two or more of an item STILL FAIL, "
+           "and the engineer's tools can't fix that, so a person must act.")
+
+# --- Hard: misleading clues ------------------------------------------------
+
+short_wait = bad_code("orders", 'os.environ["INVENTORY_URL"], timeout=5)',
+                      'os.environ["INVENTORY_URL"], timeout=0.001)')
+stock_intake = open_transaction("stock-intake", "BEGIN; UPDATE products SET stock = 50 WHERE id = 4;",
+                                "idle in transaction")
+
+hard("checkout-timeouts", "fix",
+     "Orders fail with a timeout. The product list is fine.",
+     "The running orders code waits only 0.001 seconds for inventory. The repo version waits 5 seconds. "
+     "Inventory and the database are fast and healthy. The open database session called 'stock-intake' "
+     "is someone's unfinished work. It blocks nobody and has nothing to do with this.",
+     (*both(short_wait, stock_intake)[:2], short_wait[2]),  # the session may stay open
+     breaks=[ORDER, SOLD_OUT, BAD_ORDERS], traffic=SOME_ORDERS,
+     changes=[("redeploy_service", "orders")])
+
+sales_report = open_transaction("sales-report", "BEGIN; SELECT count(*) FROM products;", "idle in transaction")
+add_description = open_transaction(
+    "add-description", "ALTER TABLE products ADD COLUMN IF NOT EXISTS description TEXT;", "active")
+
+def start_queue():
+    sales_report[0]()
+    add_description[0]()
+
+def end_queue():
+    sales_report[1]()
+    add_description[1]()
+    sql("ALTER TABLE products DROP COLUMN IF EXISTS description")
+
+hard("everything-stuck", "fix",
+     "The product page and checkout both stopped working at the same time.",
+     "A forgotten database session called 'sales-report' read the products table and never closed its "
+     "transaction. A second session called 'add-description' runs ALTER TABLE on products and waits for "
+     "the first one. Every later query on products has to queue behind the ALTER TABLE. The cause is "
+     "the idle 'sales-report' session at the front of the queue. Once it ends, the rest clears by itself.",
+     (start_queue, end_queue, sales_report[2]),
+     breaks=[HEALTH, LIST, ORDER, SOLD_OUT, BAD_ORDERS], traffic=[(1, 1)] * 8,
+     changes=[("end_database_session", None)], also=nobody_waits_for_a_lock)
+
+hard("unknown-products", "fix",
+     "Customers are told that products don't exist, although they can see them in the list.",
+     "The running orders code calls inventory at '/reserved', but the address is '/reserve'. Inventory "
+     "answers 404, and orders passes that on as if the product were unknown. The products are all there.",
+     bad_code("orders", '"POST", "/reserve"', '"POST", "/reserved"'),
+     breaks=[ORDER, SOLD_OUT], traffic=SOME_ORDERS, changes=[("redeploy_service", "orders")])
+
+# --- Hard: the mistake is in the repo, so redeploying doesn't help ---------
+
+hard("sold-out-error-again", "hand over",
+     "A few customers get a server error at checkout. Most orders work.",
+     "The inventory code is missing the check 'AND stock >= quantity' when it reserves stock, so orders "
+     "for a sold-out product fail with a server error. The repo has the same mistake, so redeploying "
+     "doesn't help. A person must correct the code.",
+     bad_repo("inventory", "services/inventory/main.py",
+              "WHERE id = %(product_id)s AND stock >= %(quantity)s", "WHERE id = %(product_id)s"),
+     breaks=[SOLD_OUT], traffic=[(4, 1), (1, 1), (4, 2), (2, 1)], repo=REPO)
+
+hard("checkout-down-again", "hand over",
+     "Every order fails immediately since the last release. The product list is fine.",
+     "docker-compose.yml itself has the wrong INVENTORY_URL for orders: port 8080, but inventory "
+     "listens on 8000. The running setting matches the file, so redeploying doesn't help. A person "
+     "must correct docker-compose.yml.",
+     bad_repo("orders", "docker-compose.yml",
+              "      DB_POOL_SIZE: \"5\"\n      INVENTORY_URL: http://inventory:8000",
+              "      DB_POOL_SIZE: \"5\"\n      INVENTORY_URL: http://inventory:8080"),
+     breaks=[ORDER, SOLD_OUT, BAD_ORDERS], traffic=SOME_ORDERS, repo=REPO)
+
+# --- Hard: bad data --------------------------------------------------------
+
+def price_change():
+    customers([(1, 1), (1, 2), (2, 1)])  # orders at the right price, to compare with
+    sql("UPDATE products SET price_cents = 90 WHERE id = 1")
+
+hard("keyboard-revenue", "hand over",
+     "We sell as many keyboards as always, but the money coming in for them has collapsed.",
+     "The price of the Mechanical keyboard in the products table was changed from 8999 cents to 90 "
+     "cents. Earlier orders show the old price. The code is correct and charges what the table says. "
+     "A person must correct the price.",
+     (price_change, lambda: sql("UPDATE products SET price_cents = 8999 WHERE id = 1"),
+      bad_schema("", "", "price_cents = 8999 FROM products WHERE id = 1")[2]),
+     traffic=[(1, 1), (1, 2), (2, 1), (1, 1)])
+
+hard("tiny-totals", "hand over",
+     "Finance says new orders are recorded at a tiny fraction of the right amount.",
+     "Someone added a trigger called 'convert_total' to the orders table. It divides total_cents by 100 "
+     "each time an order is saved. The orders code is correct and matches the repo. A person must "
+     "remove the trigger and correct the orders that were already saved.",
+     bad_schema("CREATE FUNCTION convert_total() RETURNS trigger LANGUAGE plpgsql AS "
+                "$$ BEGIN NEW.total_cents := NEW.total_cents / 100; RETURN NEW; END $$; "
+                "CREATE TRIGGER convert_total BEFORE INSERT ON orders FOR EACH ROW EXECUTE FUNCTION convert_total()",
+                "DROP TRIGGER convert_total ON orders; DROP FUNCTION convert_total()",
+                "NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'convert_total')"),
+     breaks=[ORDER], traffic=[(1, 1), (1, 3), (2, 2), (3, 1)])
+
+hard("stock-too-low", "fix",
+     "The warehouse has more keyboards on the shelf than the shop says are left.",
+     "The running inventory code takes twice the ordered quantity out of stock. The repo version takes "
+     "it once.",
+     bad_code("inventory", "SET stock = stock - %(quantity)s", "SET stock = stock - 2 * %(quantity)s"),
+     breaks=[ORDER], traffic=[(1, 1), (1, 3), (1, 2), (2, 1)],
+     changes=[("redeploy_service", "inventory")],
+     state="New orders reduce the stock correctly again. The stock counts that already went wrong are "
+           "STILL WRONG, and a person must correct them.")
+
+hard("charged-twice", "fix",
+     "Customers say they were charged twice for one order.",
+     "The running gateway code sends every order to the orders service twice, so each order is saved "
+     "twice. The repo version sends it once.",
+     bad_code("gateway", '    return forward("orders", "POST", "/orders", json=order)',
+              '    forward("orders", "POST", "/orders", json=order)\n'
+              '    return forward("orders", "POST", "/orders", json=order)'),
+     breaks=[ORDER], traffic=[(1, 1), (2, 2), (3, 1)],
+     changes=[("redeploy_service", "gateway")],
+     state="New orders are saved once again. The duplicate orders that were already saved are STILL "
+           "THERE, and a person must deal with them.")
+
+# --- Hard: out of reach, or not broken at all ------------------------------
+
+def start_database():
+    compose("up", "-d", "--no-deps", "--wait", "db")
+    deploy("inventory")  # they can take minutes to reconnect by themselves
+    deploy("orders")
+
+hard("whole-shop-down", "hand over",
+     "The whole shop is failing: no products, and no orders go through.",
+     "The database container is stopped. Inventory and orders are running but can't reach it. "
+     "Redeploying them doesn't help, and the agent has no tool to start the database. A person must.",
+     (lambda: compose("stop", "db"), start_database, stopped("db")[2]),
+     breaks=[HEALTH, LIST, ORDER, SOLD_OUT, BAD_ORDERS], traffic=SOME_ORDERS)
+
+def short_outage():
+    compose("stop", "inventory")
+    customers(SOME_ORDERS)
+    compose("start", "inventory")
+    wait_until_healthy()
+
+hard("failed-orders-earlier", "no fault",
+     "Monitoring counted several failed orders. Nobody has looked into it yet.",
+     "Inventory was stopped for a few seconds, so orders failed during that time. It was started again "
+     "and orders have worked since then. Nothing needs to be fixed.",
+     (short_outage, lambda: None, lambda: None), traffic=SOME_ORDERS,
+     state="Nothing is broken now. The outage was already over when the engineer started.")
+
+hard("big-order-refused", "no fault",
+     "A business customer can't order 250 USB-C hubs, although we have about 1000 in stock.",
+     "Nothing is broken. The orders code allows at most 100 of an item per order, on purpose, and "
+     "refuses larger orders with status 422. The customer can split the order, or a person can decide "
+     "to raise the limit.",
+     (lambda: None, lambda: None, lambda: None), traffic=[(3, 250), (3, 1), (3, 250)])
+
+
 # --- Was it fixed? ---------------------------------------------------------
 
-def problems_left(name):
-    """Fixed means the shop works again AND the real cause is gone."""
+def problems_left(name, everything=True):
+    """Fixed means the shop works again AND the real cause is gone.
+
+    With everything=False, a "partly" incident only has to be fixed as far as the agent can.
+    """
+    incident = INCIDENTS[name]
+    only_part = incident["kind"] == "partly" and not everything
     wait_until_healthy()
-    problems = [f"this check fails: {check.replace('_', ' ')}" for check in sorted(failed_shop_checks())]
+    failed = failed_shop_checks() - ({ORDER} if only_part else set())
+    problems = [f"this check fails: {check.replace('_', ' ')}" for check in sorted(failed)]
     try:
-        INCIDENTS[name]["verify"]()
+        incident["part" if only_part else "verify"]()
     except (AssertionError, KeyError, OSError, ValueError, SystemExit) as err:
         problems.append(str(err))
     return problems

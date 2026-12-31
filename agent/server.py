@@ -18,7 +18,8 @@ from pydantic import Field
 
 from audit import AuditLog, AuditMiddleware
 
-ROOT = Path(__file__).resolve().parent.parent
+# The project the agent looks after. Some incidents show it a copy that has a mistake in it.
+ROOT = Path(os.environ.get("ONCALL_REPO") or Path(__file__).parent.parent).resolve()
 MAX_CHARS = 8000  # keeps one huge log from filling the model's memory (and our bill)
 
 log = AuditLog(os.environ.get("ONCALL_RUN", "by-hand"))

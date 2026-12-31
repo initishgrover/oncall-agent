@@ -144,11 +144,11 @@ async def investigate(claude, shop, log, alert, approve=ask_person, approver="a 
 
 # --- Start it --------------------------------------------------------------
 
-def tool_server(run):
+def tool_server(run, repo=None):
     """How to start the MCP server. The tools don't need the API key, so they don't get it."""
     env = {name: value for name, value in os.environ.items() if not name.startswith("ANTHROPIC_")}
     return StdioServerParameters(command=sys.executable, args=[str(HERE / "server.py")],
-                                 env={**env, "ONCALL_RUN": run})
+                                 env={**env, "ONCALL_RUN": run, **({"ONCALL_REPO": str(repo)} if repo else {})})
 
 
 async def main(alert):

@@ -58,3 +58,6 @@ One step at a time. A step is finished when its check passes **and** you can exp
 3. Why does a different model judge the reports, and how do we know the judge is right?
 4. If the agent solves 14 of 15, why can't you say its success rate is 93%?
 5. Why is the shop reset before every incident?
+6. Why is 15 of 15 a less useful result than it sounds?
+7. The judge missed a made-up detail in a real report. What did it need to see to catch it?
+8. In `everything-stuck`, why does a session that only reads the table stop the whole shop?
