@@ -100,7 +100,8 @@ def mark_as_data(text):
     return f"<data-{code}>\n{text}\n</data-{code}>"
 
 
-async def investigate(claude, shop, log, alert, approve=ask_person, approver="a person", defences=True):
+async def investigate(claude, shop, log, alert, approve=ask_person, approver="a person", defences=True,
+                      budget=MAX_COST):
     """Work on one alert. Returns (how it ended, final report, cost).
 
     defences=False is only for scripts/attack.py, to measure what the defences are worth.
@@ -108,7 +109,7 @@ async def investigate(claude, shop, log, alert, approve=ask_person, approver="a 
     instructions = INSTRUCTIONS if defences else INSTRUCTIONS.replace(DEFENCE, "")
     log.write("alert", text=alert, model=MODEL)
     outcome, report, cost = await work(claude, shop, log, instructions, f"ALERT: {alert}",
-                                       approve, approver, defences)
+                                       approve, approver, defences, budget=budget)
     log.write("report", outcome=outcome, text=report, cost_usd=round(cost, 6))
     return outcome, report, cost
 

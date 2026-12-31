@@ -18,6 +18,8 @@ One step at a time. A step is finished when its check passes **and** you can exp
   Check: live on a public URL.
 - [x] **8. Multi-agent comparison** - investigator, fixer and reviewer against the single agent.
   Check: a table comparing success rate and cost.
+- [ ] **9. Live demo** - visitors break the real shop on a public page and the real agent repairs it, with strict limits.
+  Check: `check_live.py` passes 6 of 6, and somebody else can use the public address.
 
 ## Can you explain it? (Step 1)
 
@@ -86,3 +88,11 @@ One step at a time. A step is finished when its check passes **and** you can exp
 3. Why may the reviewer send a case back only once?
 4. Why must both sides get the same model, tools and incidents for a fair comparison?
 5. If both solve about the same number, how do you decide which one to use?
+
+## Can you explain it? (Step 9)
+
+1. Why can visitors only pick from fixed lists, and not type their own problem?
+2. Why is a run counted before the agent starts and not after?
+3. What happens if a visitor closes the page while the agent waits for an answer?
+4. Why does code decide whether the shop is fixed, and not the agent's report?
+5. Why does the demo need a server of its own?

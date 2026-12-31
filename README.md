@@ -292,6 +292,28 @@ make it worse at its job: it solved 19 of the 20 new incidents again.
 
 After you change a note, read it and approve it with `python agent/notes.py approve`.
 
+## The live demo
+
+`live/demo.py` puts the real shop and the real agent on one web page. A visitor breaks the shop,
+sees the errors, calls the agent and answers when it asks for permission. To try it on your own computer:
+
+```bash
+python live/demo.py
+```
+
+Then open http://localhost:8080. The demo breaks and resets the shop, so don't run it during an
+evaluation. A normal run costs about half a cent.
+
+A public page that costs money needs limits, and they are all in code:
+
+- Visitors pick from fixed lists. Nothing they type reaches the shop, the agent or the server.
+- One visitor is in control at a time, and everybody else can watch.
+- There is a limit for each run, each visitor and each day. The daily limit survives a restart.
+- If nobody answers the agent within 2 minutes, that means no.
+
+`python scripts/check_live.py` tests this with a stand-in for Claude, for free. It should say
+`6 of 6 checks passed`. `live/setup.sh` puts the demo on an Ubuntu 24.04 server.
+
 ## One agent or three?
 
 `agent/team.py` splits the work. The investigator finds the cause and can only look. The fixer
@@ -363,4 +385,7 @@ scripts/check_search.py  measures the search for free
 scripts/attack.py        attacks the agent with hidden instructions
 scripts/build_site.py    collects the results for the website
 docs/                    the website
+live/demo.py             the live demo (live/index.html is its page)
+live/setup.sh            puts the live demo on a server
+scripts/check_live.py    checks the live demo for free
 ```

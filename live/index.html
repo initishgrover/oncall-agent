@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Break this shop | AI on-call engineer</title>
+<meta name="description" content="Break a small online shop, then watch a real AI agent find the cause and repair it.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--ink:light-dark(#1a1817,#f7e9e4);--soft:light-dark(#5c4d49,#c3aea7);
+--panel:light-dark(#fff6f3,#2a201c);--line:light-dark(#e5bdb2,#4a3932);--good:light-dark(#007a9c,#00a3b4);--bad:light-dark(#a3123f,#e2547c);--on:light-dark(#fff,#1c1512)}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin",Arial,sans-serif;overflow-x:clip}
+header,main,footer{padding:clamp(22px,3vw,40px) max(5vw,16px);max-width:1360px;margin:auto}header{padding-bottom:0}
+h1{font-size:clamp(32px,4.6vw,50px);line-height:1.05;font-weight:800;margin:0 0 12px;letter-spacing:-.02em;text-wrap:balance}
+h2{font-size:24px;line-height:1.15;font-weight:800;margin:0 0 10px}h3{font-size:18px;margin:16px 0 4px}
+p{margin:0 0 12px}.lead{font-size:18px;max-width:64ch}a{color:inherit;text-underline-offset:3px}
+.soft{color:var(--soft);font-size:14px}
+main{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(20px,3vw,44px);align-items:start}
+.panel{background:var(--panel);border-radius:6px;padding:clamp(16px,2vw,26px)}
+#shop{position:sticky;top:16px}
+button{font:inherit;color:inherit;cursor:pointer;min-height:44px;border-radius:4px;border:1.5px solid var(--ink);background:transparent;padding:8px 14px}
+button.main{background:var(--ink);color:var(--bg);font-weight:600}
+button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px}.top h2{margin:0}
+.products{list-style:none;margin:0;padding:0}
+.products li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.products b{display:block}.buy{display:flex;gap:8px}
+.down{border-top:3px solid var(--bad);padding:14px 0}
+#receipts{list-style:none;margin:12px 0 0;padding:0}
+#receipts li{border-left:4px solid var(--good);padding:4px 0 4px 12px;margin-bottom:8px}#receipts li.no{border-color:var(--bad)}
+.choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;margin:14px 0}
+.choices button{background:var(--bad);border-color:var(--bad);color:var(--on);font-weight:600;min-height:60px;text-align:left}
+.alert{font-size:22px;font-weight:600;line-height:1.3}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
+ol.steps{list-style:none;margin:18px 0 0;padding:0;counter-reset:s}
+ol.steps li{counter-increment:s;position:relative;padding:0 0 16px 46px}
+ol.steps li::before{content:counter(s);position:absolute;left:0;top:0;width:30px;height:30px;border-radius:50%;border:1.5px solid var(--ink);background:var(--panel);display:grid;place-items:center;font-size:14px;font-weight:600;z-index:1}
+ol.steps li:not(:last-child)::after{content:"";position:absolute;left:14.5px;top:30px;bottom:0;border-left:1.5px solid var(--line)}
+ol.steps li.change::before{background:var(--ink);color:var(--panel)}
+li strong{display:block;line-height:30px}li p{margin:0 0 4px}
+summary{cursor:pointer;font-size:14px;color:var(--soft);padding:4px 0}
+pre{margin:4px 0;padding:12px;background:var(--bg);border-radius:4px;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;overflow:auto;max-height:300px;white-space:pre-wrap;overflow-wrap:anywhere}
+.ask{border:3px solid var(--ink);border-radius:6px;padding:16px 18px;margin:6px 0 16px}
+.verdict{border-top:3px solid var(--good);padding-top:12px;margin:14px 0}.verdict.no{border-color:var(--bad)}
+.report{overflow-wrap:anywhere;font-size:15px}.report ul{padding-left:20px;margin:0 0 10px}
+code{font:.9em ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.busy::after{content:"";display:inline-block;width:14px;height:14px;margin-left:10px;border:2.5px solid var(--line);border-top-color:var(--ink);border-radius:50%;animation:turn 1s linear infinite;vertical-align:-1px}
+@keyframes turn{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.busy::after{animation:none}}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}#shop{position:static}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Break this shop. An AI will try to repair it.</h1>
+  <p class="lead">This is a real shop on a real server: three services and a database. Break it, buy something to see the error, then call the AI on-call engineer. It can only change the shop if you say yes.</p>
+</header>
+<main>
+  <section class="panel" id="shop">
+    <div class="top"><h2>The shop</h2><button type="button" id="reload">Reload</button></div>
+    <div id="products"><p class="busy">Loading</p></div>
+    <ul id="receipts" aria-live="polite"></ul>
+  </section>
+  <section class="panel">
+    <div id="now" aria-live="polite"></div>
+    <ol class="steps" id="steps"></ol>
+    <div id="after"></div>
+  </section>
+</main>
+<footer class="soft">
+  <p>Built by Nitish Grover. The agent is Claude Haiku 5.5 with 12 narrow tools. It isn't told what you broke. <a href="https://initishgrover.github.io/oncall-agent/">See how it scored on 20 new incidents</a>, or <a href="https://github.com/initishgrover/oncall-agent">read the code</a>.</p>
+</footer>
+<script>
+{
+const $=id=>document.getElementById(id);
+// Everything goes in as text, never as HTML, because logs and reports can contain anything.
+const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
+const button=(text,onclick,className='')=>el('button',{type:'button',textContent:text,onclick,className});
+const money=cents=>`$${(cents/100).toFixed(2)}`;
+const RECORDED='https://initishgrover.github.io/oncall-agent/#replay';
+const doing={list_services:a=>'Checks which services are running',get_logs:a=>`Reads the ${a.service} logs`,get_metrics:a=>`Counts requests in ${a.service}`,
+ get_settings:a=>`Compares the settings of ${a.service} with the repo`,read_code:a=>`Reads the ${a.version==='repo'?'repo':'running'} code of ${a.service}`,
+ list_database_sessions:a=>'Looks at who is using the database',query_database:a=>'Queries the database',describe_table:a=>`Looks at the ${a.table} table`,
+ test_shop:a=>'Visits the shop like a customer',search_notes:a=>"Searches the team's notes",redeploy_service:a=>`Restarts the ${a.service} service with the code and settings from the repo`,
+ end_database_session:a=>`Ends database session ${a.pid}`};
+const says=(tool,args)=>(doing[tool]||(()=>tool))(args);
+const changes=['redeploy_service','end_database_session'];
+
+let token='';try{token=sessionStorage.getItem('token')||''}catch{}
+async function send(path,data){
+  const answer=await fetch(path,{method:data?'POST':'GET',headers:{'x-demo-token':token,...(data?{'content-type':'application/json'}:{})},body:data?JSON.stringify(data):undefined});
+  const body=await answer.json();
+  if(!answer.ok)throw new Error(body.error||'Something went wrong.');
+  return body;
+}
+
+// --- The shop ---
+let items=[],loading=0;
+async function loadProducts(){
+  const mine=++loading;
+  $('products').replaceChildren(el('p',{className:'busy',textContent:'Loading'}));
+  let result;
+  try{result=await send('api/products')}catch(err){result={error:err.message}}
+  if(mine!==loading)return;
+  if(result.error||result.status!==200||!Array.isArray(result.answer)){
+    $('products').replaceChildren(el('div',{className:'down'},el('b',{textContent:result.error||problem(result)})));return;
+  }
+  items=result.answer;
+  $('products').replaceChildren(el('ul',{className:'products'},...items.map(p=>el('li',{},
+    el('div',{},el('b',{textContent:p.name}),el('span',{className:'soft',textContent:`${money(p.price_cents)}, ${p.stock?p.stock+' in stock':'sold out'}`})),
+    el('div',{className:'buy'},...[1,3].map(n=>Object.assign(button(`Buy ${n}`,()=>buy(p,n)),{ariaLabel:`Buy ${n} of ${p.name}`}))))),
+  ),...(result.seconds>=1?[el('p',{className:'soft',textContent:`This page took ${result.seconds} seconds to load.`})]:[]));
+  lockShop();
+}
+function problem(r){
+  if(r.status===null)return `The website doesn't answer${r.seconds>=1?` (waited ${r.seconds} s)`:''}.`;
+  const why=r.answer&&typeof r.answer.detail==='string'?`: ${r.answer.detail}`:'';
+  return `Error ${r.status}${why}`+(r.seconds>=1?` (after ${r.seconds} s)`:'');
+}
+async function buy(p,quantity){
+  const line=el('li',{},el('span',{className:'busy',textContent:`Ordering ${quantity} × ${p.name}`}));
+  $('receipts').prepend(line);while($('receipts').children.length>4)$('receipts').lastChild.remove();
+  let good=false,text;
+  try{
+    const r=await send('api/order',{product:p.id,quantity});
+    if(r.status===201){
+      const total=r.answer.total_cents,right=p.price_cents*quantity;good=total===right;
+      text=`Bought ${quantity} × ${p.name}. You pay ${money(total)}.`+(good?'':` That is wrong: it should be ${money(right)}.`);
+    }else text=`${quantity} × ${p.name}: ${problem(r)}`;
+  }catch(err){text=err.message}
+  line.className=good?'':'no';line.replaceChildren(text);
+}
+$('reload').onclick=loadProducts;
+
+// --- What is happening ---
+let last={},drawn='',drawnSteps=0,failed='';
+const act=(path,data)=>async()=>{
+  document.querySelectorAll('#now button,#after button').forEach(b=>b.disabled=true);failed='';
+  try{const r=await send(path,data);if(r.token){token=r.token;try{sessionStorage.setItem('token',token)}catch{}}}
+  catch(err){failed=err.message}
+  drawn='';await refresh();
+};
+function lockShop(){
+  const open=last.phase==='ready'||(last.mine&&['broken','done'].includes(last.phase));
+  document.querySelectorAll('.buy button').forEach(b=>b.disabled=!open);
+}
+function now(s){
+  const watching=s.mine?[]:[el('p',{className:'soft',textContent:'Another visitor is in control. You can watch, and it will be your turn soon.'})];
+  const alert=el('p',{className:'alert',textContent:`Alert: ${s.alert}`});
+  const busy=text=>el('p',{className:'busy',textContent:text});
+  switch(s.phase){
+    case 'starting':return [el('h2',{textContent:'A fresh shop is starting'}),busy(s.trouble||'This takes about 20 seconds'),recorded()];
+    case 'ready':return s.runs_left?[el('h2',{textContent:'Pick what goes wrong'}),el('p',{textContent:'Each button breaks the shop for real. The agent is only told what a customer would notice.'}),
+      el('div',{className:'choices'},...s.choices.map(c=>button(c.label,act('api/break',{choice:c.name})))),
+      el('p',{className:'soft',textContent:`${s.runs_left} live runs left today.`})]
+      :[el('h2',{textContent:'No live runs left today'}),el('p',{textContent:'The daily limit keeps this demo affordable. The recorded runs are always open.'}),recorded()];
+    case 'breaking':return [el('h2',{textContent:'Breaking the shop'}),busy('Customers are placing orders, so that there is something in the logs'),...watching];
+    case 'broken':return [alert,...watching,...(s.mine?[el('p',{textContent:`Try it yourself first. ${s.try}`}),
+      el('div',{className:'row'},button('Call the AI engineer',act('api/agent',{}),'main'),button('Start again',act('api/again',{})))]:[])];
+    case 'working':return [alert,...watching,s.question?ask(s):busy(s.steps.length?'The agent is working':'The agent is reading the alert')];
+    case 'checking':return [alert,busy('The agent is done. Now code checks the shop')];
+    case 'done':return [alert,...watching];
+  }
+  return [];
+}
+const recorded=()=>el('p',{},el('a',{href:RECORDED,textContent:'Watch recorded runs'}));
+function ask(s){
+  const q=s.question,again=s.steps.some(x=>changes.includes(x.tool)&&x.ok);
+  return el('div',{className:'ask'},el('h2',{textContent:again?'I found something else to fix':'I found the cause'}),el('p',{textContent:q.reason}),
+    el('p',{},el('b',{textContent:'The fix: '}),says(q.tool,q.arguments).replace(/^./,c=>c.toLowerCase())+'.'),...(s.mine?[el('div',{className:'row'},button('Yes, fix it',act('api/answer',{number:q.number,allow:true}),'main'),
+    button('No',act('api/answer',{number:q.number,allow:false}))),el('p',{className:'soft',textContent:'No answer within 2 minutes means no.'})]:[]));
+}
+function step(s){
+  const input=Object.entries(s.arguments).map(([k,v])=>`${k}: ${v}`).join('\n');
+  return el('li',{className:changes.includes(s.tool)?'change':''},
+    el('strong',{textContent:says(s.tool,s.arguments)+(s.ok===false?' (refused or failed)':'')}),el('p',{textContent:s.reason||''}),
+    ...(s.output===null?[]:[el('details',{},el('summary',{textContent:'What it asked and saw'}),el('pre',{textContent:`${s.tool}\n${input}\n\n${s.output}`}))]));
+}
+function after(s){
+  if(s.phase!=='done'||!s.result)return [];
+  const r=s.result;
+  return [el('div',{className:'verdict'+(r.verdict.good?'':' no')},el('h2',{textContent:`${r.verdict.good?'✓':'✕'} ${r.verdict.text}`}),
+      ...(r.trouble?[el('p',{textContent:r.trouble}),recorded()]:[]),
+      el('p',{className:'soft',textContent:`${s.steps.length} steps in ${r.seconds} seconds`+(r.cost===null?'':`, for ${(r.cost*100).toFixed(2)}¢`)+'. This check is done by code, not by the AI.'}),
+      el('p',{},el('b',{textContent:'What was really broken: '}),r.true_cause)),
+    ...(s.mine?[el('div',{className:'row'},button('Break something else',act('api/again',{}),'main'))]:[]),
+    ...(r.report?[el('h2',{textContent:"The agent's report"}),el('div',{className:'report'},markdown(r.report))]:[])];
+}
+function inline(text){
+  const box=document.createDocumentFragment();
+  for(const part of text.split(/(`[^`]+`|\*\*[^*]+\*\*)/)){
+    if(/^`.+`$/.test(part))box.append(el('code',{textContent:part.slice(1,-1)}));
+    else if(/^\*\*.+\*\*$/.test(part))box.append(el('b',{textContent:part.slice(2,-2)}));
+    else box.append(part);
+  }
+  return box;
+}
+function markdown(text){
+  const box=document.createDocumentFragment();let list=null;
+  for(const line of text.split('\n')){
+    const item=line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)/),head=line.match(/^#+\s+(.*)/);
+    if(item){if(!list)box.append(list=el('ul'));list.append(el('li',{},inline(item[1])))}
+    else if(line.trim()){list=null;box.append(el(head?'h3':'p',{},inline(head?head[1]:line)))}
+  }
+  return box;
+}
+
+function draw(s){
+  const phase=last.phase;last=s;
+  // Only redraw what changed, so that buttons keep their focus and opened details stay open.
+  const key=JSON.stringify([s.phase,s.mine,s.trouble,s.question,s.runs_left,s.steps.length>0,failed]);
+  if(key!==drawn){
+    drawn=key;$('now').replaceChildren(...now(s),...(failed?[el('p',{},el('b',{textContent:failed}))]:[]));
+    $('after').replaceChildren(...after(s));
+  }
+  const done=s.steps.filter(x=>x.ok!==null).length*1000+s.steps.length;
+  if(done!==drawnSteps){
+    const list=$('steps'),keep=s.steps.length>=list.children.length?list.children.length:0;
+    while(list.children.length>Math.max(0,keep-1))list.lastChild.remove(); // the newest one may have got its result
+    list.append(...s.steps.slice(list.children.length).map(step));drawnSteps=done;
+  }
+  if(s.phase!==phase){
+    if(['ready','broken','done'].includes(s.phase))loadProducts();
+    if(s.phase==='ready')$('receipts').replaceChildren();
+  }
+  lockShop();
+}
+let timer=0;
+async function refresh(){
+  clearTimeout(timer);
+  try{draw(await send('api/state'))}
+  catch{$('now').replaceChildren(el('h2',{textContent:'The live demo is offline'}),el('p',{textContent:'It tries to connect again every few seconds.'}),recorded());drawn=''}
+  clearTimeout(timer);timer=setTimeout(refresh,document.hidden?5000:1000);
+}
+document.addEventListener('visibilitychange',()=>document.hidden||refresh());
+refresh();
+}
+</script>
+</body>
+</html>

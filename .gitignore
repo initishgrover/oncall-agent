@@ -5,3 +5,4 @@ __pycache__/
 .DS_Store
 .incident/
 audit/
+live/usage.json
