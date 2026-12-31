@@ -7,7 +7,7 @@ One step at a time. A step is finished when its check passes **and** you can exp
 - [x] **2. First three incidents** - scripts that break the shop in realistic ways, and a check for each fix.
   Check: `incident.py test` says 3 of 3, and you have solved at least one by hand.
 - [x] **3. MCP tools and audit log** - tools for reading logs, metrics and code, with every call recorded.
-  Check: `check_tools.py` passes 19 of 19, and you can solve an incident by hand using only the tools.
+  Check: `check_tools.py` passes 23 of 23, and you can solve an incident by hand using only the tools.
 - [x] **4. The agent** - one agent that investigates and proposes a fix. *Needs an API key from here on.*
   Check: `check_agent.py` passes 8 of 8, and it solves at least one incident without help.
 - [ ] **5. Evaluation** - runs every incident and records success rate, cost and time. Grow to 50 incidents.
@@ -37,7 +37,7 @@ One step at a time. A step is finished when its check passes **and** you can exp
 
 ## Can you explain it? (Step 3)
 
-1. Why give the agent nine narrow tools and not one "run any command" tool?
+1. Why give the agent a few narrow tools and not one "run any command" tool?
 2. Why is it safer for Postgres to refuse a DELETE than for our code to search for the word DELETE?
 3. Why is a request written to the audit log before the tool runs, not after?
 4. What does the chain of hashes prove, and what can't it prove?
@@ -61,3 +61,4 @@ One step at a time. A step is finished when its check passes **and** you can exp
 6. Why is 15 of 15 a less useful result than it sounds?
 7. The judge missed a made-up detail in a real report. What did it need to see to catch it?
 8. In `everything-stuck`, why does a session that only reads the table stop the whole shop?
+9. We improved the agent after seeing which incidents it failed. Why do we need new incidents to measure it fairly?

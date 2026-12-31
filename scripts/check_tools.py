@@ -70,10 +70,22 @@ async def solve_sold_out_error(client):
     await use(client, "redeploy_service", service="inventory")
 
 
+async def solve_orders_still_failing(client):
+    _, visit = await use(client, "test_shop")
+    assert "POST /orders -> 503" in visit, visit
+    await use(client, "redeploy_service", service="inventory")
+    _, visit = await use(client, "test_shop")
+    assert "POST /orders -> 503" in visit, f"the second problem doesn't show: {visit}"
+    await use(client, "redeploy_service", service="orders")
+    _, visit = await use(client, "test_shop")
+    assert "product not found" in visit, visit
+
+
 SOLUTIONS = {
     "checkout-down": solve_checkout_down,
     "checkout-hangs": solve_checkout_hangs,
     "sold-out-error": solve_sold_out_error,
+    "orders-still-failing": solve_orders_still_failing,
 }
 
 
@@ -87,12 +99,31 @@ async def solves(client, name):
         raise
 
 
+async def finds_a_trigger(client):
+    incident.INCIDENTS["tiny-totals"]["break"]()
+    try:
+        _, text = await use(client, "describe_table", table="orders")
+    finally:
+        incident.INCIDENTS["tiny-totals"]["fix"]()
+    assert "convert_total" in text and "/ 100" in text, text
+
+
+async def test_visit_changes_nothing(client):
+    everything = {"sql": "SELECT (SELECT sum(stock) FROM products), (SELECT count(*) FROM orders)"}
+    _, before = await use(client, "query_database", **everything)
+    _, visit = await use(client, "test_shop")
+    _, after = await use(client, "query_database", **everything)
+    assert before == after, f"{before} -> {after}"
+    assert "GET /products -> 200" in visit and "product not found" in visit, visit
+
+
 # --- 2. Try to misuse the tools --------------------------------------------
 
 UNSAFE = [
     ("a made-up service name", "get_logs", {"service": "orders; ls"}),
     ("a file outside the service", "read_code", {"service": "orders", "file": "../../etc/passwd"}),
     ("redeploying the database", "redeploy_service", {"service": "db"}),
+    ("SQL hidden in a table name", "describe_table", {"table": "orders'; DROP TABLE orders; --"}),
     ("no reason given", "list_services", {"reason": ""}),
     ("deleting data", "query_database", {"sql": "DELETE FROM orders"}),
     ("switching off read-only first", "query_database",
@@ -161,6 +192,8 @@ async def main():
     async with Client(server.mcp) as client:
         for name in SOLUTIONS:
             await check(f"tools can solve {name}", solves(client, name))
+        await check("tools can find a trigger", finds_a_trigger(client))
+        await check("a test visit changes nothing", test_visit_changes_nothing(client))
         for label, tool, arguments in UNSAFE:
             await check(f"refused: {label}", refuses(client, tool, arguments))
         await check("passwords are hidden", hides_passwords(client))

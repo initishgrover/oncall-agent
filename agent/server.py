@@ -1,7 +1,7 @@
 """The MCP server: the only way the agent can see or touch the shop.
 
 It has no "run any command" tool on purpose. Each tool does one narrow job, checks its
-input, and is recorded by the audit log. Seven tools only look. Two make changes.
+input, and is recorded by the audit log. Nine tools only look. Two make changes.
 """
 
 import json
@@ -143,8 +143,59 @@ def list_database_sessions(reason: Reason) -> str:
 
 @mcp.tool(annotations=LOOK)
 def query_database(sql: Annotated[str, Field(max_length=2000)], reason: Reason) -> str:
-    """Run a read-only SQL query on the shop database. The result is CSV."""
+    """Run a read-only SQL query on the shop database. The result is CSV.
+
+    Postgres hides triggers and rules from this user in information_schema: an empty answer
+    there does NOT mean there are none. Use describe_table for those.
+    """
     return query(sql)
+
+
+@mcp.tool(annotations=LOOK)
+def describe_table(table: Literal["products", "orders"], reason: Reason) -> str:
+    """Show a table's columns, its rules (constraints) and its triggers with their code."""
+    # pg_catalog shows everything. information_schema leaves out what this user doesn't own.
+    return query(f"""
+        SELECT 'column' AS kind, attname AS name, format_type(atttypid, atttypmod) AS definition
+        FROM pg_attribute WHERE attrelid = '{table}'::regclass AND attnum > 0 AND NOT attisdropped
+        UNION ALL
+        SELECT 'rule', conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = '{table}'::regclass
+        UNION ALL
+        SELECT 'trigger', tgname, pg_get_triggerdef(oid) || E'\n' || pg_get_functiondef(tgfoid)
+        FROM pg_trigger WHERE tgrelid = '{table}'::regclass AND NOT tgisinternal""") + "(end of list)"
+
+
+TEST_VISIT = """
+import json, time, urllib.error, urllib.request
+def visit(method, path, body=None):
+    request = urllib.request.Request('http://localhost:8000' + path, method=method,
+        data=body and json.dumps(body).encode(),
+        headers={'Content-Type': 'application/json', 'X-Request-ID': 'agent-test'})
+    start = time.time()
+    try:
+        with urllib.request.urlopen(request, timeout=10) as reply:
+            status, text = reply.status, reply.read().decode()
+    except urllib.error.HTTPError as err:
+        status, text = err.code, err.read().decode()
+    except OSError as err:
+        status, text = 'no answer', str(err)
+    print(f'{method} {path} -> {status} in {1000 * (time.time() - start):.0f} ms: {text[:400]}')
+visit('GET', '/status')
+visit('GET', '/products')
+visit('POST', '/orders', {'product_id': 999999, 'quantity': 1})
+"""
+
+
+@mcp.tool(annotations=LOOK)
+def test_shop(reason: Reason) -> str:
+    """Visit the shop through the gateway like a customer, without buying anything.
+
+    It asks for /status and /products, and tries to order a product that doesn't exist. That
+    order should be refused with 404 "product not found", which shows that orders can reach
+    inventory. It can't show that a real order would be saved. In the logs these requests
+    have the request_id "agent-test".
+    """
+    return tidy(compose("exec", "-T", "gateway", "python", "-c", TEST_VISIT, timeout=45))
 
 
 def query(sql):
@@ -161,7 +212,8 @@ def query(sql):
 def redeploy_service(service: App, reason: Reason) -> str:
     """Replace a running service with the version and settings from the repo.
 
-    Customers may see errors for a few seconds. It doesn't build new code changes.
+    Customers may see errors for a few seconds. It doesn't build new code changes, so it
+    can't help when the running code and settings already match the repo.
     """
     compose("up", "-d", "--no-deps", "--force-recreate", "--wait", service, timeout=90)
     return f"{service} was redeployed and its health check passes"

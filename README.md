@@ -111,7 +111,7 @@ An incident counts as fixed only if the shop works **and** the real cause is gon
 
 ## The agent's tools
 
-The agent can't run commands. It can only use nine tools, which it reaches through
+The agent can't run commands. It can only use eleven tools, which it reaches through
 [MCP](https://modelcontextprotocol.io), a standard way to give tools to an AI model:
 
 | Tool | What it does |
@@ -123,6 +123,8 @@ The agent can't run commands. It can only use nine tools, which it reaches throu
 | `read_code` | The running code, or the version in the repo |
 | `list_database_sessions` | Who is connected, and who is blocking whom |
 | `query_database` | Read-only SQL |
+| `describe_table` | A table's columns, rules and triggers |
+| `test_shop` | Visit the shop like a customer, without buying anything |
 | `redeploy_service` | **Changes the shop:** go back to the repo's version |
 | `end_database_session` | **Changes the shop:** end a forgotten transaction |
 
@@ -145,7 +147,7 @@ python agent/call.py get_logs service=orders errors_only=true reason="orders are
 python agent/audit.py
 ```
 
-These check the tools (it should say `19 of 19 checks passed`), list them, use one by
+These check the tools (it should say `23 of 23 checks passed`), list them, use one by
 hand, and show everything the tools were asked to do and why.
 
 ### What keeps it safe
@@ -196,6 +198,19 @@ we already know the answer to.
 
 A fact-checker also compares each report with what the agent's tools really returned, to
 find details the agent made up. These are counted separately and don't change the score.
+To run only the fact-checker again on saved reports, which costs about two cents:
+
+```bash
+python scripts/evaluate.py --recheck-facts results/20261230-230124-normal.json
+```
+
+## What the evaluation taught us
+
+| Found | Changed |
+|---|---|
+| The agent looked for a database trigger, and Postgres answered with an empty list because the read-only user isn't allowed to see triggers there. The agent reported that none exist. | New tool `describe_table`, which shows them |
+| It fixed the first problem it found and explained the second one away. | It must now explain every symptom before it reports |
+| It couldn't test its own fixes. | New tool `test_shop` |
 
 To see that the score reacts to a worse agent, give it bad instructions:
 
