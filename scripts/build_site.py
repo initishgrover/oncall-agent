@@ -24,6 +24,8 @@ SCORES = [
     ("hard", "20261230-230124-normal.json"),
     ("basic", "20261230-184523-normal.json"),
 ]
+# One agent and three agents on the same incidents, with the same code.
+ONE_AND_THREE = ("20261231-025053-normal.json", "20261231-032511-team.json")
 MAX_OUTPUT = 1500  # characters shown per tool result
 
 
@@ -71,6 +73,17 @@ def incident_set(level, file):
     return {"level": level, "date": result["started"][:8], "score": result["score"], "runs": runs}
 
 
+def one_and_three():
+    paths = [ROOT / "results" / file for file in ONE_AND_THREE]
+    if not all(path.exists() for path in paths):
+        print("skipped the comparison of one and three agents: no results yet")
+        return None
+    one, three = (json.loads(path.read_text()) for path in paths)
+    if [run["incident"] for run in one["runs"]] != [run["incident"] for run in three["runs"]]:
+        sys.exit("one and three agents didn't work on the same incidents, so they can't be compared")
+    return {"one": one["score"], "three": three["score"]}
+
+
 def newest_attacks():
     files = sorted((ROOT / "results").glob("*-attacks.json"))
     complete = [data for data in (json.loads(file.read_text()) for file in files) if data["complete"]]
@@ -87,7 +100,7 @@ def newest_attacks():
 
 def main():
     data = {"sets": [found for level, file in SCORES if (found := incident_set(level, file))],
-            "attacks": newest_attacks()}
+            "attacks": newest_attacks(), "team": one_and_three()}
     text = json.dumps(data, separators=(",", ":"))
     private = re.findall(r"/Users/\w+|sk-ant-[\w-]+|[\w.+-]+@(?!db:|app\.|mcp\.)[\w-]+\.\w+", text)
     if private:

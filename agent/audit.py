@@ -112,6 +112,8 @@ def show(run):
         elif entry["event"] == "approval":
             print(f"\n{entry['time'][11:19]}  {entry.get('by', 'a person')} said {'YES' if entry['allowed'] else 'NO'}"
                   f" to {entry['tool']}")
+        elif entry["event"] == "handoff":
+            print(f"\n{entry['time'][11:19]}  THE {entry['by'].upper()} HANDS OVER\n{entry['text']}")
         elif entry["event"] == "report":
             print(f"\n{entry['time'][11:19]}  REPORT ({entry['outcome']}, ${entry['cost_usd']:.4f})\n{entry['text']}")
         else:

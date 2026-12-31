@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "agent"))
 
 import agent
 import incident
+import team
 from anthropic.types import Message
 from audit import AuditLog
 from mcp import Client
@@ -53,13 +54,13 @@ class StandIn:
         return self.replies[0] if self.repeat else self.replies.pop(0)
 
 
-async def run(claude, approve):
+async def run(claude, approve, investigate=agent.investigate):
     """Run the agent quietly. Returns the outcome and the lines in the audit log."""
     log = AuditLog(RUN)
     log.path.unlink(missing_ok=True)
     async with Client(agent.tool_server(RUN)) as shop:
         with contextlib.redirect_stdout(io.StringIO()):
-            outcome, _, _ = await agent.investigate(claude, shop, log, "test alert", approve, "the self-check")
+            outcome, _, _ = await investigate(claude, shop, log, "test alert", approve, "the self-check")
     assert log.first_bad_line() is None, "the audit log is broken"
     return outcome, log.read()
 
@@ -143,6 +144,38 @@ async def the_tools_never_get_the_api_key():
             os.environ["ANTHROPIC_API_KEY"] = before
 
 
+async def in_the_team_only_the_fixer_can_change_the_shop():
+    redeploy = reply(("redeploy_service", {"service": "orders"}))
+    claude = StandIn(redeploy, reply(text="Findings"), redeploy, reply(text="Account"),
+                     redeploy, reply(text="Final report"))
+    asked = []
+    _, entries = await run(claude, lambda *_: asked.append(1), team.investigate)  # append gives None, so "no"
+    assert len(asked) == 1, f"a person was asked {len(asked)} times"
+    assert requested(entries) == [], "a change ran without a yes"
+    menus = [{tool["name"] for tool in request["tools"]} for request in claude.requests[::2]]
+    assert ["redeploy_service" in menu for menu in menus] == [False, True, False], menus
+    story = claude.requests[4]["messages"][0]["content"]
+    assert "test alert" in story and "Findings" in story and "Account" in story, story
+
+
+async def the_team_goes_back_only_once():
+    claude = StandIn(*[reply(text=text) for text in ("Findings", "Account", "SEND BACK: look again")] * 2)
+    outcome, entries = await run(claude, nobody_should_ask, team.investigate)
+    assert outcome == "finished" and claude.replies == [], outcome
+    assert "SEND BACK: look again" in claude.requests[3]["messages"][0]["content"], "the investigator wasn't told why"
+    assert team.LAST_ROUND in claude.requests[5]["messages"][0]["content"]
+    assert [entry["by"] for entry in entries if entry["event"] == "handoff"] == [
+        "investigator", "fixer", "reviewer"] * 2
+
+
+async def the_team_shares_one_cost_limit():
+    # Each agent costs about 3 cents here, so the second round has to stop early.
+    look = reply(("list_services", {}), tokens=99_000)
+    claude = StandIn(*[look, look, reply(text="SEND BACK", tokens=99_000)] * 6)
+    outcome, entries = await run(claude, nobody_should_ask, team.investigate)
+    assert "cost limit" in outcome and entries[-1]["cost_usd"] < agent.MAX_COST * 1.2, entries[-1]
+
+
 CHECKS = [
     fixes_an_incident_when_you_say_yes,
     changes_nothing_when_you_say_no,
@@ -152,6 +185,9 @@ CHECKS = [
     stops_at_the_step_limit,
     an_unfinished_reply_runs_no_tools,
     the_tools_never_get_the_api_key,
+    in_the_team_only_the_fixer_can_change_the_shop,
+    the_team_goes_back_only_once,
+    the_team_shares_one_cost_limit,
 ]
 
 

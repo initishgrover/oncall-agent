@@ -5,6 +5,7 @@
     python scripts/evaluate.py checkout-down shop-empty # only some
     python scripts/evaluate.py --level hard             # only the hard ones (or basic, or new)
     python scripts/evaluate.py --repeat 3               # every incident three times
+    python scripts/evaluate.py --team                   # three agents that work together
     python scripts/evaluate.py --instructions evals/bad-instructions.txt
     python scripts/evaluate.py --check-judge            # test the judge and the fact-checker
     python scripts/evaluate.py --recheck-facts results/<file>.json   # only the fact-checker, on old reports
@@ -42,6 +43,7 @@ sys.path.insert(0, str(ROOT / "agent"))
 
 import agent
 import anthropic
+import team
 from audit import AuditLog
 from breaking import reset_shop
 from dotenv import load_dotenv
@@ -217,7 +219,7 @@ def find_problems(name, changes):
     return problems
 
 
-async def run_once(claude, name, run):
+async def run_once(claude, name, run, investigate=agent.investigate):
     incident = INCIDENTS[name]
     await asyncio.to_thread(reset_shop)
     await asyncio.to_thread(incident["break"])
@@ -227,7 +229,7 @@ async def run_once(claude, name, run):
     async with Client(agent.tool_server(run, incident["repo"])) as shop:
         tools = await describe_tools(shop)
         with contextlib.redirect_stdout(io.StringIO()):
-            ended, report, cost = await agent.investigate(
+            ended, report, cost = await investigate(
                 claude, shop, log, incident["alert"], lambda *_: True, "the evaluation")
     seconds = time.time() - start
 
@@ -325,12 +327,13 @@ def git_version():
     return git("rev-parse", "--short", "HEAD") + (" plus unsaved changes" if git("status", "--short") else "")
 
 
-async def evaluate(claude, names, repeat, budget, label):
+async def evaluate(claude, names, repeat, budget, label, investigate=agent.investigate):
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     file = ROOT / "results" / f"{stamp}-{label}.json"
     file.parent.mkdir(exist_ok=True)
     details = {"started": stamp, "label": label, "agent_model": agent.MODEL, "judge_model": JUDGE,
-               "code_version": git_version(), "instructions": agent.INSTRUCTIONS}
+               "code_version": git_version(),
+               "instructions": team.INSTRUCTIONS if investigate is team.investigate else agent.INSTRUCTIONS}
     jobs = [(name, turn) for turn in range(1, repeat + 1) for name in names]
     runs, spent = [], 0.0
     print(f"{len(jobs)} runs, about {len(jobs) * 1.5:.0f} minutes. Stops if it reaches ${budget:.2f}.\n")
@@ -340,7 +343,7 @@ async def evaluate(claude, names, repeat, budget, label):
         if spent >= budget:
             print(f"\nStopped early: reached the ${budget:.2f} budget")
             break
-        run = await run_once(claude, name, f"eval-{stamp}-{name}-{turn}")
+        run = await run_once(claude, name, f"eval-{stamp}-{name}-{turn}", investigate)
         runs.append(run)
         spent += run["agent_cost"] + run["judge_cost"]
         print(f"{name:22}{tick(run['solved']):8}{tick(run['outcome']):9}{tick(run['cause']):7}"
@@ -493,19 +496,22 @@ async def main():
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--budget", type=float, default=1.00, help="stop at this many US dollars (default 1.00)")
     parser.add_argument("--instructions", type=Path, help="a text file to use as the agent's instructions")
+    parser.add_argument("--team", action="store_true", help="three agents: investigator, fixer and reviewer")
     parser.add_argument("--check-judge", action="store_true")
     parser.add_argument("--recheck-facts", type=Path, metavar="FILE", help="a file in results/")
     options = parser.parse_args()
     unknown = [name for name in options.incidents if name not in INCIDENTS]
     if unknown:
         parser.error(f"unknown incident: {', '.join(unknown)}")
+    if options.team and options.instructions:
+        parser.error("--instructions only works with the single agent")
     if options.repeat < 1:
         parser.error("--repeat must be at least 1")
 
     names = options.incidents or [name for name, incident in INCIDENTS.items()
                                   if options.level in (None, incident["level"])]
 
-    label = "normal"
+    label = "team" if options.team else "normal"
     if options.instructions:
         agent.INSTRUCTIONS = options.instructions.read_text()
         label = options.instructions.stem
@@ -518,7 +524,8 @@ async def main():
             if options.recheck_facts:
                 await recheck_facts(claude, options.recheck_facts)
                 return 0
-            await evaluate(claude, names, options.repeat, options.budget, label)
+            await evaluate(claude, names, options.repeat, options.budget, label,
+                           team.investigate if options.team else agent.investigate)
         except anthropic.APIStatusError as err:
             print(f"\nStopped. Claude returned an error ({err.status_code}): {err.message}")
             return 1

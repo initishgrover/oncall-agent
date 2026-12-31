@@ -9,14 +9,14 @@ One step at a time. A step is finished when its check passes **and** you can exp
 - [x] **3. MCP tools and audit log** - tools for reading logs, metrics and code, with every call recorded.
   Check: `check_tools.py` passes 26 of 26, and you can solve an incident by hand using only the tools.
 - [x] **4. The agent** - one agent that investigates and proposes a fix. *Needs an API key from here on.*
-  Check: `check_agent.py` passes 8 of 8, and it solves at least one incident without help.
-- [ ] **5. Evaluation** - runs every incident and records success rate, cost and time. Grow to 50 incidents.
+  Check: `check_agent.py` passes 11 of 11, and it solves at least one incident without help.
+- [x] **5. Evaluation** - runs every incident and records success rate, cost and time. Grow to 50 incidents.
   Check: one command prints a score, and a worse prompt lowers it.
-- [ ] **6. Secure RAG** - search over the team's notes, plus prompt-injection attacks hidden in logs and notes.
+- [x] **6. Secure RAG** - search over the team's notes, plus prompt-injection attacks hidden in logs and notes.
   Check: attack success rate measured before and after the defences.
-- [ ] **7. Website** - results and replays of the audit log. It only shows recorded runs, so it costs nothing.
+- [x] **7. Website** - results and replays of the audit log. It only shows recorded runs, so it costs nothing.
   Check: live on a public URL.
-- [ ] **8. Multi-agent comparison** - investigator, fixer and reviewer against the single agent. *Cut this if time runs out.*
+- [x] **8. Multi-agent comparison** - investigator, fixer and reviewer against the single agent.
   Check: a table comparing success rate and cost.
 
 ## Can you explain it? (Step 1)
@@ -78,3 +78,11 @@ One step at a time. A step is finished when its check passes **and** you can exp
 1. Why does the website show recordings and not a live agent?
 2. Why is every text put on the page as text and never as HTML?
 3. Why does the page show the range next to the score?
+
+## Can you explain it? (Step 8)
+
+1. Why can only the fixer change the shop, and where is that rule enforced?
+2. What can get lost when one agent hands over to the next, and why can a fresh start help?
+3. Why may the reviewer send a case back only once?
+4. Why must both sides get the same model, tools and incidents for a fair comparison?
+5. If both solve about the same number, how do you decide which one to use?
