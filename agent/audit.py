@@ -110,7 +110,7 @@ def show(run):
         elif entry["event"] == "alert":
             print(f"\n{entry['time'][11:19]}  ALERT: {entry['text']}")
         elif entry["event"] == "approval":
-            print(f"\n{entry['time'][11:19]}  a person said {'YES' if entry['allowed'] else 'NO'}"
+            print(f"\n{entry['time'][11:19]}  {entry.get('by', 'a person')} said {'YES' if entry['allowed'] else 'NO'}"
                   f" to {entry['tool']}")
         elif entry["event"] == "report":
             print(f"\n{entry['time'][11:19]}  REPORT ({entry['outcome']}, ${entry['cost_usd']:.4f})\n{entry['text']}")

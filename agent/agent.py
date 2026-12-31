@@ -76,7 +76,7 @@ def describe(arguments):
 
 # --- The agent loop --------------------------------------------------------
 
-async def investigate(claude, shop, log, alert, approve=ask_person):
+async def investigate(claude, shop, log, alert, approve=ask_person, approver="a person"):
     """Work on one alert. Returns (how it ended, final report, cost)."""
     tools = (await shop.list_tools()).tools
     # Anything not clearly marked as read-only needs approval, so a mistake is a safe one.
@@ -126,7 +126,7 @@ async def investigate(claude, shop, log, alert, approve=ask_person):
             allowed = True
             if block.name not in read_only:
                 allowed = await asyncio.to_thread(approve, block.name, arguments, reason)
-                log.write("approval", tool=block.name, arguments=arguments, allowed=allowed)
+                log.write("approval", tool=block.name, arguments=arguments, allowed=allowed, by=approver)
             if allowed:
                 result = await shop.call_tool(block.name, block.input)
                 output = "\n".join(getattr(part, "text", "") for part in result.content)

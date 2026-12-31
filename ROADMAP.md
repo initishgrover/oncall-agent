@@ -8,7 +8,7 @@ One step at a time. A step is finished when its check passes **and** you can exp
   Check: `incident.py test` says 3 of 3, and you have solved at least one by hand.
 - [x] **3. MCP tools and audit log** - tools for reading logs, metrics and code, with every call recorded.
   Check: `check_tools.py` passes 19 of 19, and you can solve an incident by hand using only the tools.
-- [ ] **4. The agent** - one agent that investigates and proposes a fix. *Needs an API key from here on.*
+- [x] **4. The agent** - one agent that investigates and proposes a fix. *Needs an API key from here on.*
   Check: `check_agent.py` passes 8 of 8, and it solves at least one incident without help.
 - [ ] **5. Evaluation** - runs every incident and records success rate, cost and time. Grow to 50 incidents.
   Check: one command prints a score, and a worse prompt lowers it.
@@ -50,3 +50,11 @@ One step at a time. A step is finished when its check passes **and** you can exp
 3. Why does a tool that isn't marked read-only need approval, even if we forgot to mark it?
 4. Why must all the tool results from one reply go back together?
 5. How could a log line trick the agent, and what stops the damage today?
+
+## Can you explain it? (Step 5)
+
+1. Why isn't "the shop works again" enough to count as solved?
+2. Why do we include incidents the agent can't fix, and one where nothing is broken?
+3. Why does a different model judge the reports, and how do we know the judge is right?
+4. If the agent solves 14 of 15, why can't you say its success rate is 93%?
+5. Why is the shop reset before every incident?

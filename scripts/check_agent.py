@@ -59,7 +59,7 @@ async def run(claude, approve):
     log.path.unlink(missing_ok=True)
     async with Client(agent.tool_server(RUN)) as shop:
         with contextlib.redirect_stdout(io.StringIO()):
-            outcome, _, _ = await agent.investigate(claude, shop, log, "test alert", approve)
+            outcome, _, _ = await agent.investigate(claude, shop, log, "test alert", approve, "the self-check")
     assert log.first_bad_line() is None, "the audit log is broken"
     return outcome, log.read()
 

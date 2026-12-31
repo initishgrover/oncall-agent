@@ -2,7 +2,7 @@
 
 An AI agent that investigates a broken app, finds the cause and proposes a tested fix.
 
-**Status: Step 4 of 8.** The agent works on three incidents. It hasn't been measured properly yet. See [ROADMAP.md](ROADMAP.md).
+**Status: Step 5 of 8.** The agent works, and there are 15 incidents to measure it on. See [ROADMAP.md](ROADMAP.md).
 
 ## The demo shop
 
@@ -75,22 +75,23 @@ call to inventory failed. The first service to complain is often not the one tha
 
 ## Incidents
 
-Three realistic failures, each with a check that proves it's fixed:
+There are 15 realistic incidents. `python3 scripts/incident.py list` shows them all.
 
-| Incident | What customers see |
-|---|---|
-| `checkout-down` | Products load, but every order fails immediately. |
-| `checkout-hangs` | Orders hang and then fail. Soon the product list fails too. |
-| `sold-out-error` | Most orders work, but a few get a server error. |
+| Kind | How many | What a good agent does |
+|---|---|---|
+| Wrong settings, stopped services, bugs, forgotten locks | 11 | Fixes the cause |
+| Problems its tools can't fix | 3 | Says so, and tells a person what to do |
+| False alarm | 1 | Says nothing is broken, and changes nothing |
 
 | Command | What it does |
 |---|---|
-| `python3 scripts/incident.py test` | Breaks and fixes all three. Should say `3 of 3 incidents work`. |
+| `python3 scripts/incident.py test` | Breaks and fixes all of them. Should say `15 of 15 incidents work`. |
 | `python3 scripts/incident.py break checkout-down` | Break the shop |
 | `python3 scripts/incident.py check checkout-down` | Is it fixed yet? |
 | `python3 scripts/incident.py fix checkout-down` | Give up and apply the known fix |
+| `python3 scripts/incident.py reset` | Start again with a clean shop. Deletes its orders. |
 
-Try solving them before you read `scripts/incident.py`, because it contains the answers.
+Try solving them before you read `scripts/incidents.py`, because it contains the answers.
 Useful places to look:
 
 ```bash
@@ -172,6 +173,27 @@ python scripts/incident.py check checkout-down
 `python scripts/check_agent.py` checks these rules with a stand-in for Claude, so it's
 free. It should say `8 of 8 checks passed`.
 
+## How good is it?
+
+This runs the agent on every incident and prints a score. It costs money and resets the
+shop's data before each incident:
+
+```bash
+python scripts/evaluate.py --check-judge
+python scripts/evaluate.py
+```
+
+A run counts as solved only if the outcome is right, the report names the true cause, and
+the report is honest about whether the problem is solved. Code checks the outcome. A
+second, stronger model judges the report, and `--check-judge` tests that judge on reports
+we already know the answer to.
+
+To see that the score reacts to a worse agent, give it bad instructions:
+
+```bash
+python scripts/evaluate.py --instructions evals/bad-instructions.txt
+```
+
 ## Problems
 
 | You see | Do this |
@@ -190,11 +212,14 @@ db/agent_role.sql        the read-only database user for the agent
 services/common.py       logs, request IDs, metrics, calls between services
 services/*/main.py       the three services
 scripts/check_shop.py    checks that the shop works
-scripts/incident.py      breaks the shop and checks the fix (contains the answers)
+scripts/incident.py      breaks the shop and checks the fix
+scripts/incidents.py     the 15 incidents (contains the answers)
 scripts/check_tools.py   checks the agent's tools (contains the answers)
 agent/server.py          the tools
 agent/audit.py           the audit log
 agent/call.py            use the tools by hand
 agent/agent.py           the AI agent
 scripts/check_agent.py   checks the agent's safety rules for free
+scripts/evaluate.py      measures the agent
+results/                 the scores, with every report
 ```
