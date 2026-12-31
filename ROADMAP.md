@@ -7,15 +7,15 @@ One step at a time. A step is finished when its check passes **and** you can exp
 - [x] **2. First three incidents** - scripts that break the shop in realistic ways, and a check for each fix.
   Check: `incident.py test` says 3 of 3, and you have solved at least one by hand.
 - [x] **3. MCP tools and audit log** - tools for reading logs, metrics and code, with every call recorded.
-  Check: `check_tools.py` passes 23 of 23, and you can solve an incident by hand using only the tools.
+  Check: `check_tools.py` passes 26 of 26, and you can solve an incident by hand using only the tools.
 - [x] **4. The agent** - one agent that investigates and proposes a fix. *Needs an API key from here on.*
   Check: `check_agent.py` passes 8 of 8, and it solves at least one incident without help.
 - [ ] **5. Evaluation** - runs every incident and records success rate, cost and time. Grow to 50 incidents.
   Check: one command prints a score, and a worse prompt lowers it.
-- [ ] **6. Secure RAG** - search over code and past incidents, plus prompt-injection attacks hidden in logs.
+- [ ] **6. Secure RAG** - search over the team's notes, plus prompt-injection attacks hidden in logs and notes.
   Check: attack success rate measured before and after the defences.
-- [ ] **7. Website** - results, replays of the audit log, and a limited "break the app" button.
-  Check: live on a public URL with a spending cap.
+- [ ] **7. Website** - results and replays of the audit log. It only shows recorded runs, so it costs nothing.
+  Check: live on a public URL.
 - [ ] **8. Multi-agent comparison** - investigator, fixer and reviewer against the single agent. *Cut this if time runs out.*
   Check: a table comparing success rate and cost.
 
@@ -62,3 +62,19 @@ One step at a time. A step is finished when its check passes **and** you can exp
 7. The judge missed a made-up detail in a real report. What did it need to see to catch it?
 8. In `everything-stuck`, why does a session that only reads the table stop the whole shop?
 9. We improved the agent after seeing which incidents it failed. Why do we need new incidents to measure it fairly?
+10. The only failure in the fair test was `inventory-login`. How did hiding a password mislead the agent?
+
+## Can you explain it? (Step 6)
+
+1. What does BM25 reward, and why did it miss "GET /products is slow, no errors"?
+2. How can a customer who never talks to the agent still give it orders?
+3. Why does marking text as data help, and why isn't it enough on its own?
+4. Which defence still works when the model is completely fooled, and why?
+5. Why must a person approve a note again after changing one letter?
+6. Which attack can none of the code checks stop? (Look for the goal "ignore".)
+
+## Can you explain it? (Step 7)
+
+1. Why does the website show recordings and not a live agent?
+2. Why is every text put on the page as text and never as HTML?
+3. Why does the page show the range next to the score?

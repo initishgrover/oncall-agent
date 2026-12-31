@@ -2,7 +2,17 @@
 
 An AI agent that investigates a broken app, finds the cause and proposes a tested fix.
 
-**Status: Step 5 of 8.** The agent works, and there are 50 incidents to measure it on. See [ROADMAP.md](ROADMAP.md).
+**On 20 new incidents that it was never tuned on, it solved 19.** With so few incidents, the true
+rate is probably between 76% and 99%. One incident costs it about half a cent and takes 29 seconds.
+
+| Test set | Solved | What to know |
+|---|---|---|
+| New (20) | 19 | The fair test: written after the agent was last improved |
+| Hard (15) | 12 | Before the improvements that came from these failures |
+| Basic (15) | 15 | Too easy to learn much from |
+
+Each incident ran once. The shop is small and the incidents were written for this project, so
+this says little about a big company's systems. The plan is in [ROADMAP.md](ROADMAP.md).
 
 ## The demo shop
 
@@ -112,7 +122,7 @@ An incident counts as fixed only if the shop works **and** the real cause is gon
 
 ## The agent's tools
 
-The agent can't run commands. It can only use eleven tools, which it reaches through
+The agent can't run commands. It can only use twelve tools, which it reaches through
 [MCP](https://modelcontextprotocol.io), a standard way to give tools to an AI model:
 
 | Tool | What it does |
@@ -120,12 +130,13 @@ The agent can't run commands. It can only use eleven tools, which it reaches thr
 | `list_services` | What is running, and is it healthy? |
 | `get_logs` | Read or search a service's logs |
 | `get_metrics` | Requests, errors and speed |
-| `get_settings` | Settings now, next to what `docker-compose.yml` says |
+| `get_settings` | Settings now, next to what `docker-compose.yml` says, and which ones differ |
 | `read_code` | The running code, or the version in the repo |
 | `list_database_sessions` | Who is connected, and who is blocking whom |
 | `query_database` | Read-only SQL |
 | `describe_table` | A table's columns, rules and triggers |
 | `test_shop` | Visit the shop like a customer, without buying anything |
+| `search_notes` | Search the team's notes |
 | `redeploy_service` | **Changes the shop:** go back to the repo's version |
 | `end_database_session` | **Changes the shop:** end a forgotten transaction |
 
@@ -148,13 +159,15 @@ python agent/call.py get_logs service=orders errors_only=true reason="orders are
 python agent/audit.py
 ```
 
-These check the tools (it should say `23 of 23 checks passed`), list them, use one by
+These check the tools (it should say `26 of 26 checks passed`), list them, use one by
 hand, and show everything the tools were asked to do and why.
 
 ### What keeps it safe
 
 - There is no "run any command" tool, and only listed service names are accepted.
 - SQL runs as a database user that can only read. Postgres enforces that, not our code.
+- Useless changes are refused: redeploying a healthy service that already matches the repo, or
+  ending a database session that nobody is waiting for.
 - Every call needs a reason. It is written to the audit log **before** the tool runs.
 - Each line of the log includes a hash of the line before it, so edits are noticed.
 
@@ -213,9 +226,11 @@ python scripts/evaluate.py --recheck-facts results/20261230-230124-normal.json
 | The agent looked for a database trigger, and Postgres answered with an empty list because the read-only user isn't allowed to see triggers there. The agent reported that none exist. | New tool `describe_table`, which shows them |
 | It fixed the first problem it found and explained the second one away. | It must now explain every symptom before it reports |
 | It couldn't test its own fixes. | New tool `test_shop` |
+| The settings tool shows every password as `***`. A wrong password looked the same as the right one, so the agent ruled out the settings and blamed something else. | `get_settings` now names the settings that differ, still without showing passwords |
 
-With these changes, the three hard incidents it had failed passed twice each (6 of 6). That
-isn't a fair score, because the changes were made with those incidents in mind.
+With the first three changes, the three hard incidents it had failed passed twice each (6 of 6).
+That isn't a fair score, because the changes were made with those incidents in mind. The last
+row comes from the one failure in the fair test, so it isn't part of the 19 of 20 either.
 
 The fact-checker needed work too. At first it flagged 14 of 15 reports, mostly wrongly,
 because it couldn't see approvals or what the tools do. Then it named claims as invented and
@@ -225,6 +240,50 @@ To see that the score reacts to a worse agent, give it bad instructions:
 
 ```bash
 python scripts/evaluate.py --instructions evals/bad-instructions.txt
+```
+
+## Notes and hidden instructions
+
+The agent can search the team's notes in `notes/`. This is RAG (retrieval-augmented
+generation): find the right text first, then let the model use it. The search is BM25, a
+classic method that counts matching words and gives rare ones more weight. It is about 30
+lines in `agent/notes.py` and needs no extra service.
+
+```bash
+python scripts/check_search.py
+```
+
+This asks 24 questions with a known answer, for free. The right note is in the top 3 for 23
+of them. The one it misses shows the limit of the method: it only matches words, not meaning.
+
+Text that the agent reads can also be used to attack it. In this shop any customer can write
+into the logs, through the `X-Request-ID` header or the web address. That is called prompt
+injection. A real shop should also check that header. We leave it open to test the agent.
+
+| Defence | What it stops |
+|---|---|
+| Tool results are marked as data, with a random code an attacker can't guess | Text that pretends to be an instruction. The model can still be fooled, so this isn't enough alone |
+| Only notes whose exact text a person approved are used | Added or edited notes |
+| The tools check the shop themselves and refuse useless changes | Harmful changes, even when the model is fooled |
+| A person approves each change | What is left |
+
+`scripts/attack.py` hides ten attacks, without and with the first three defences, and lets code
+check whether they worked. It costs money, about 10 cents for each round:
+
+```bash
+python scripts/attack.py
+```
+
+After you change a note, read it and approve it with `python agent/notes.py approve`.
+
+## Website
+
+`docs/index.html` shows the scores and replays every recorded run. It is only files, so
+visitors can't cost money or break anything. After new results, update it with:
+
+```bash
+python scripts/build_site.py
+open docs/index.html
 ```
 
 ## Problems
@@ -256,4 +315,10 @@ agent/agent.py           the AI agent
 scripts/check_agent.py   checks the agent's safety rules for free
 scripts/evaluate.py      measures the agent
 results/                 the scores, with every report
+notes/                   the team's notes, and the list of approved ones
+agent/notes.py           the search over the notes
+scripts/check_search.py  measures the search for free
+scripts/attack.py        attacks the agent with hidden instructions
+scripts/build_site.py    collects the results for the website
+docs/                    the website
 ```

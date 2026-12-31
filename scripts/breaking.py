@@ -76,9 +76,9 @@ def customers(orders):
         return list(workers.map(send, orders))
 
 
-def visit(method, path, body=None):
+def visit(method, path, body=None, headers=None):
     try:
-        return check_shop.request(method, path, body)
+        return check_shop.request(method, path, body, headers)
     except (OSError, ValueError):
         return None, {}, {}
 

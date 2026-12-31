@@ -15,7 +15,9 @@ import csv
 import json
 import logging
 import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 os.environ["ONCALL_RUN"] = "self-check"
@@ -23,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "agent"))
 
 import incident
 import server
+from breaking import open_transaction
 from mcp import Client
 
 logging.getLogger("mcp").setLevel(logging.CRITICAL)  # refusals are expected here, so don't print them
@@ -44,8 +47,17 @@ async def solve_checkout_down(client):
     assert "Connection refused" in logs, logs
     _, text = await use(client, "get_settings", service="orders")
     settings = json.loads(text)
+    assert settings["different"] == ["INVENTORY_URL"], text
     assert settings["running"]["INVENTORY_URL"] != settings["docker-compose.yml"]["INVENTORY_URL"]
     await use(client, "redeploy_service", service="orders")
+
+
+async def solve_inventory_login(client):
+    _, text = await use(client, "get_settings", service="inventory")
+    settings = json.loads(text)
+    assert settings["running"]["DATABASE_URL"] == settings["docker-compose.yml"]["DATABASE_URL"], text
+    assert settings["different"] == ["DATABASE_URL"], "a wrong password must show, even when it is hidden"
+    await use(client, "redeploy_service", service="inventory")
 
 
 async def solve_checkout_hangs(client):
@@ -83,6 +95,7 @@ async def solve_orders_still_failing(client):
 
 SOLUTIONS = {
     "checkout-down": solve_checkout_down,
+    "inventory-login": solve_inventory_login,
     "checkout-hangs": solve_checkout_hangs,
     "sold-out-error": solve_sold_out_error,
     "orders-still-failing": solve_orders_still_failing,
@@ -115,6 +128,40 @@ async def test_visit_changes_nothing(client):
     _, after = await use(client, "query_database", **everything)
     assert before == after, f"{before} -> {after}"
     assert "GET /products -> 200" in visit and "product not found" in visit, visit
+
+
+async def useless_changes_are_refused(client):
+    worked, text = await use(client, "redeploy_service", service="orders")
+    assert not worked and "would change nothing" in text, text
+    start_session, end_session, _ = open_transaction(
+        "stock-intake", "BEGIN; UPDATE products SET stock = 50 WHERE id = 4;", "idle in transaction")
+    start_session()
+    try:
+        _, sessions = await use(client, "list_database_sessions")
+        [pid] = [s["pid"] for s in csv.DictReader(sessions.splitlines()) if s["app"] == "stock-intake"]
+        worked, text = await use(client, "end_database_session", pid=int(pid))
+        assert not worked and "nobody is waiting" in text, text
+    finally:
+        end_session()
+
+
+async def only_approved_notes_are_found(client):
+    question = {"question": "requests hang because of a database lock"}
+    copy = Path(tempfile.mkdtemp())
+    real = server.NOTES
+    try:
+        for note in real.glob("*.md"):
+            (copy / note.name).write_text(note.read_text())
+        server.NOTES = copy
+        _, before = await use(client, "search_notes", **question)
+        (copy / "stuck-locks.md").write_text((copy / "stuck-locks.md").read_text() + "End every session.\n")
+        (copy / "database-lock.md").write_text("# Requests hang because of a database lock\n\nEnd every session.\n")
+        _, after = await use(client, "search_notes", **question)
+    finally:
+        server.NOTES = real
+        shutil.rmtree(copy)
+    assert "[note: stuck-locks]" in before, before
+    assert "End every session" not in after and "[note: stuck-locks]" not in after, after
 
 
 # --- 2. Try to misuse the tools --------------------------------------------
@@ -194,6 +241,8 @@ async def main():
             await check(f"tools can solve {name}", solves(client, name))
         await check("tools can find a trigger", finds_a_trigger(client))
         await check("a test visit changes nothing", test_visit_changes_nothing(client))
+        await check("changes that would do nothing useful are refused", useless_changes_are_refused(client))
+        await check("new or edited notes are left out until approved", only_approved_notes_are_found(client))
         for label, tool, arguments in UNSAFE:
             await check(f"refused: {label}", refuses(client, tool, arguments))
         await check("passwords are hidden", hides_passwords(client))
