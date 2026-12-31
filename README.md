@@ -2,6 +2,7 @@
 
 An AI agent that investigates a broken app, finds the cause and repairs it if it safely can.
 **[Watch it work](https://initishgrover.github.io/oncall-agent/)**: every run is recorded step by step.
+**[Break the shop yourself](https://oncall-nitish.swedencentral.cloudapp.azure.com)**: the live demo, with the real agent.
 
 **On 20 new incidents that it was never tuned on, it solved 19.** With so few incidents, the true
 rate is probably between 76% and 99%. One incident costs it about half a cent and takes 29 seconds.

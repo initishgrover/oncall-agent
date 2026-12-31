@@ -2,7 +2,7 @@
 # Puts the live demo on a new Ubuntu 24.04 server. It is safe to run again, for example to update.
 #
 #   git clone https://github.com/initishgrover/oncall-agent
-#   sudo bash oncall-agent/live/setup.sh my-demo.canadacentral.cloudapp.azure.com
+#   sudo bash oncall-agent/live/setup.sh my-demo.swedencentral.cloudapp.azure.com
 #
 # Only use a server that has nothing else on it. The demo may start and stop Docker containers,
 # and that is as powerful as being the administrator.
@@ -18,7 +18,7 @@ home=/opt/oncall-agent
 echo "1/6 Installing Docker, Python and the web server"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -yq git docker.io docker-compose-v2 python3-venv caddy
+apt-get install -yq git docker.io docker-buildx docker-compose-v2 python3-venv caddy
 
 echo "2/6 Adding 2 GB of swap, because small servers have little memory"
 if [[ ! -f /swapfile ]]; then
@@ -31,7 +31,7 @@ swapon -a
 
 echo "3/6 Getting the code"
 id demo &>/dev/null || useradd --system --create-home --groups docker demo
-if [[ -d $home ]]; then
+if [[ -d $home/.git ]]; then
   sudo -u demo git -C "$home" pull --ff-only
 else
   install -d -o demo -g demo "$home"

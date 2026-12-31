@@ -18,7 +18,7 @@ One step at a time. A step is finished when its check passes **and** you can exp
   Check: live on a public URL.
 - [x] **8. Multi-agent comparison** - investigator, fixer and reviewer against the single agent.
   Check: a table comparing success rate and cost.
-- [ ] **9. Live demo** - visitors break the real shop on a public page and the real agent repairs it, with strict limits.
+- [x] **9. Live demo** - visitors break the real shop on a public page and the real agent repairs it, with strict limits.
   Check: `check_live.py` passes 6 of 6, and somebody else can use the public address.
 
 ## Can you explain it? (Step 1)
