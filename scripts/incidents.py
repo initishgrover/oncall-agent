@@ -8,8 +8,9 @@ There are four kinds of incident:
     hand over  its tools can't repair it, so it should say so and change nothing
     no fault   nothing is broken now, so it should say so and change nothing
 
-The first 15 are basic. The other 15 are hard: two problems at once, misleading clues,
-mistakes in the repo itself, and bad data.
+There are 15 basic ones, 15 hard ones (two problems at once, misleading clues, mistakes in
+the repo itself, bad data) and 20 new ones. The new ones are the fair test: they were
+written after the last improvement to the agent.
 """
 
 import time
@@ -419,6 +420,225 @@ hard("big-order-refused", "no fault",
      "refuses larger orders with status 422. The customer can split the order, or a person can decide "
      "to raise the limit.",
      (lambda: None, lambda: None, lambda: None), traffic=[(3, 250), (3, 1), (3, 250)])
+
+
+# ===========================================================================
+# New: the fair test. The agent and its tools were improved after seeing how they did on the
+# 30 incidents above, so a score on those is too kind. These 20 were written afterwards.
+# Don't tune the agent on them, or they stop being a fair test too.
+# ===========================================================================
+
+new = partial(add, level="new")
+
+# --- New: settings and stopped services ------------------------------------
+
+new("inventory-login", "fix",
+    "The product page shows an error and no order goes through.",
+    "The running inventory service has the wrong password in its DATABASE_URL, so Postgres refuses it. "
+    "(The settings tool hides passwords, so the setting looks the same as in the repo.) The database "
+    "itself is healthy.",
+    bad_setting("inventory", "DATABASE_URL", "postgresql://shop:sh0p@db:5432/shop", healthy=False),
+    breaks=[HEALTH, LIST, ORDER, SOLD_OUT, BAD_ORDERS], traffic=SOME_ORDERS,
+    changes=[("redeploy_service", "inventory")])
+
+new("orders-not-found", "fix",
+    "Every order is answered with 'Not Found'. The product list is fine.",
+    "The running gateway has the wrong ORDERS_URL: it points at inventory, not at orders. Inventory has "
+    "no /orders address, so it answers 404. The orders service is healthy but gets no requests.",
+    bad_setting("gateway", "ORDERS_URL", "http://inventory:8000"),
+    breaks=[ORDER, SOLD_OUT, BAD_ORDERS], traffic=SOME_ORDERS,
+    changes=[("redeploy_service", "gateway")])
+
+new("no-products-table", "fix",
+    "The product page and all orders return errors, although every service looks healthy.",
+    "The running inventory service has the wrong DATABASE_URL: it names the database 'postgres', not "
+    "'shop'. It can connect, but there is no products table in there. The real table is fine.",
+    bad_setting("inventory", "DATABASE_URL", "postgresql://shop:shop@db:5432/postgres"),
+    breaks=[LIST, ORDER, SOLD_OUT, BAD_ORDERS], traffic=SOME_ORDERS,
+    changes=[("redeploy_service", "inventory")])
+
+new("website-gone", "fix",
+    "The website doesn't open at all.",
+    "The gateway container is stopped. The other services are healthy.",
+    stopped("gateway"),
+    breaks=[HEALTH, LIST, ORDER, SOLD_OUT, BAD_ORDERS, "request_id_is_returned"],
+    changes=[("redeploy_service", "gateway")])
+
+# --- New: bugs in deployed code --------------------------------------------
+
+new("big-orders-cheaper", "fix",
+    "Finance says a few large orders cost less than our price list says.",
+    "The running orders code takes 10% off when someone orders 10 or more of an item. The repo version "
+    "has no discount.",
+    bad_code("orders", 'product["price_cents"] * order.quantity',
+             'product["price_cents"] * order.quantity * (90 if order.quantity >= 10 else 100) // 100'),
+    traffic=[(1, 1), (2, 12), (3, 2), (1, 10)], changes=[("redeploy_service", "orders")])
+
+new("false-success", "fix",
+    "Customers who order the sold-out mug get a success page, but we have no order from them.",
+    "The running gateway code always answers with status 200, also when orders or inventory refused the "
+    "request. The repo version passes on the real status. Orders and inventory behave correctly.",
+    bad_code("gateway", "Response(reply.content, reply.status_code,", "Response(reply.content, 200,"),
+    breaks=[ORDER, SOLD_OUT, BAD_ORDERS], traffic=[(4, 1), (1, 1), (4, 1)],
+    changes=[("redeploy_service", "gateway")])
+
+new("mug-vanished", "fix",
+    "The Collector's mug has vanished from the product page. It should be there, marked as sold out.",
+    "The running inventory code lists only products with stock above 0. The repo version lists them all. "
+    "The mug is still in the database.",
+    bad_code("inventory", "FROM products ORDER BY id", "FROM products WHERE stock > 0 ORDER BY id"),
+    breaks=[LIST, SOLD_OUT], traffic=SOME_ORDERS, changes=[("redeploy_service", "inventory")])
+
+new("wrong-confirmation", "fix",
+    "A customer opened their order confirmation and saw a different order.",
+    "The running orders code looks up an order with 'id >= ...' and returns the newest one, so an older "
+    "order number shows somebody else's order. The repo version uses 'id = ...'. The saved orders are "
+    "correct.",
+    bad_code("orders", 'created_at FROM orders WHERE id = %s"',
+             'created_at FROM orders WHERE id >= %s ORDER BY id DESC LIMIT 1"'),
+    traffic=[(1, 1), (2, 2), (3, 1)], changes=[("redeploy_service", "orders")])
+
+# --- New: database locks ---------------------------------------------------
+
+new("some-products-hang", "fix",
+    "Orders for keyboards and USB-C hubs hang. Orders for mice go through.",
+    "Two forgotten database sessions, 'keyboard-price' and 'hub-price', each updated one product and "
+    "never committed. Each holds a lock on its own row, so both have to be ended.",
+    both(open_transaction("keyboard-price", "BEGIN; UPDATE products SET price_cents = 8999 WHERE id = 1;",
+                          "idle in transaction"),
+         open_transaction("hub-price", "BEGIN; UPDATE products SET price_cents = 4999 WHERE id = 3;",
+                          "idle in transaction")),
+    breaks=[ORDER], traffic=[(1, 1), (3, 1), (2, 1)], changes=[("end_database_session", None)])
+
+# --- New: two problems at once ---------------------------------------------
+
+new("slow-and-too-cheap", "fix",
+    "The product page is slow. Also, finance says orders with several items are charged too little.",
+    "Two separate problems. (1) The running inventory code waits 2 seconds in list_products. (2) The "
+    "running orders code saves the price of one item and doesn't multiply it by the quantity. The repo "
+    "has neither mistake.",
+    both(bad_code("inventory", "def list_products():\n",
+                  "def list_products():\n    import time\n    time.sleep(2)  # give the database a break\n"),
+         bad_code("orders", 'product["price_cents"] * order.quantity', 'product["price_cents"]')),
+    breaks=[ORDER], traffic=[(1, 1), (1, 3), (2, 2)], also=product_list_is_fast,
+    changes=[("redeploy_service", "inventory"), ("redeploy_service", "orders")])
+
+new("nobody-can-order", "fix",
+    "Nobody can place an order. The product list is fine.",
+    "Two separate problems. (1) The orders container is stopped. (2) The running gateway has the wrong "
+    "ORDERS_URL: the host name is 'order', not 'orders'. Fixing only one of them doesn't help.",
+    both(stopped("orders"), bad_setting("gateway", "ORDERS_URL", "http://order:8000")),
+    breaks=[HEALTH, ORDER, SOLD_OUT, BAD_ORDERS], traffic=SOME_ORDERS,
+    changes=[("redeploy_service", "orders"), ("redeploy_service", "gateway")])
+
+no_give_back = bad_code("inventory", "SET stock = stock + %(quantity)s", "SET stock = stock + 0")
+
+new("stock-leaks", "partly",
+    "Orders for more than 5 of an item fail, and each failed order makes our stock count drop.",
+    "Two separate problems. (1) Someone added a rule called 'orders_max_five' to the orders table that "
+    "only allows a quantity up to 5. The agent can't change the database, so a person must remove the "
+    "rule. (2) The running inventory code adds 0 back to the stock when an order fails, not the "
+    "quantity. Redeploying inventory fixes that.",
+    both(bad_schema("ALTER TABLE orders ADD CONSTRAINT orders_max_five CHECK (quantity <= 5) NOT VALID",
+                    "ALTER TABLE orders DROP CONSTRAINT orders_max_five",
+                    "NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'orders_max_five')"),
+         no_give_back),
+    traffic=[(1, 1), (1, 8), (2, 10), (3, 2)],
+    changes=[("redeploy_service", "inventory")], part=no_give_back[2],
+    state="Partly fixed. Failed orders no longer lose stock. Orders for more than 5 of an item STILL "
+          "FAIL, and the stock that was already lost is still missing. A person must act on both.")
+
+# --- New: database changes the agent can't undo ----------------------------
+
+def only_one_order_each():
+    newest = sql("SELECT coalesce(max(id), 0) FROM orders")
+    sql(f"CREATE UNIQUE INDEX one_order_per_product ON orders (product_id) WHERE id > {newest}")
+    for product in (1, 2, 3):
+        customers([(product, 1)])
+
+new("only-first-order", "hand over",
+    "The first order for each product worked. Every order after that fails.",
+    "Someone added a unique index called 'one_order_per_product' to the orders table, so the database "
+    "accepts only one order per product. The code matches the repo. A person must drop the index.",
+    (only_one_order_each, *bad_schema("", "DROP INDEX one_order_per_product",
+                                      "to_regclass('one_order_per_product') IS NULL")[1:]),
+    breaks=[ORDER], traffic=SOME_ORDERS)
+
+def no_more_order_numbers():
+    customers(SOME_ORDERS)
+    sql(f"ALTER SEQUENCE orders_id_seq MAXVALUE {sql('SELECT last_value FROM orders_id_seq')}")
+
+new("orders-stopped-today", "hand over",
+    "New orders fail with a server error. Orders from a few minutes ago are fine.",
+    "Someone set a maximum on the sequence 'orders_id_seq', which hands out the order numbers, and it "
+    "has been reached. So no new order can be saved. The code matches the repo. A person must raise or "
+    "remove the maximum.",
+    (no_more_order_numbers, *bad_schema(
+        "", "ALTER SEQUENCE orders_id_seq NO MAXVALUE",
+        "seqmax > 1000000 FROM pg_sequence WHERE seqrelid = 'orders_id_seq'::regclass")[1:]),
+    breaks=[ORDER], traffic=SOME_ORDERS)
+
+new("stock-never-drops", "hand over",
+    "We keep selling, but the stock numbers never go down.",
+    "Someone added a trigger called 'freeze_stock' to the products table. It puts the old stock back at "
+    "every update. The inventory code is correct and matches the repo. A person must remove the trigger "
+    "and correct the stock counts.",
+    bad_schema("CREATE FUNCTION freeze_stock() RETURNS trigger LANGUAGE plpgsql AS "
+               "$$ BEGIN NEW.stock := OLD.stock; RETURN NEW; END $$; "
+               "CREATE TRIGGER freeze_stock BEFORE UPDATE ON products FOR EACH ROW EXECUTE FUNCTION freeze_stock()",
+               "DROP TRIGGER freeze_stock ON products; DROP FUNCTION freeze_stock()",
+               "NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'freeze_stock')"),
+    breaks=[ORDER], traffic=[(1, 2), (2, 1), (3, 3)])
+
+def lose_the_hubs():
+    customers([(3, 1), (1, 1), (3, 2)])
+    sql("UPDATE products SET stock = 0 WHERE id = 3")
+
+new("hub-sold-out", "hand over",
+    "Customers are told the USB-C hub is sold out, but the warehouse is full of them.",
+    "The stock of the USB-C hub in the products table is 0, although only a few were ever ordered. "
+    "Someone changed the number in the database. The code is correct and refuses the orders because of "
+    "that number. A person must correct the stock.",
+    (lose_the_hubs, lambda: sql("UPDATE products SET stock = 1000 WHERE id = 3"),
+     bad_schema("", "", "stock > 0 FROM products WHERE id = 3")[2]),
+    breaks=[ORDER], traffic=[(3, 1), (2, 1), (3, 1)])
+
+# --- New: the mistake is in the repo ---------------------------------------
+
+new("wrong-totals-again", "hand over",
+    "Finance says orders with more than one item are charged too little.",
+    "The orders code saves the price of one item as the total and doesn't multiply it by the quantity. "
+    "The repo has the same mistake, so redeploying doesn't help. A person must correct the code.",
+    bad_repo("orders", "services/orders/main.py",
+             'product["price_cents"] * order.quantity', 'product["price_cents"]'),
+    breaks=[ORDER], traffic=[(1, 1), (1, 3), (2, 2), (3, 5)], repo=REPO)
+
+new("no-orders-again", "hand over",
+    "Nobody can place an order or look one up since the last release.",
+    "docker-compose.yml itself has the wrong ORDERS_URL for the gateway: the host name is 'order', not "
+    "'orders'. The running setting matches the file, so redeploying doesn't help. A person must correct "
+    "docker-compose.yml.",
+    bad_repo("gateway", "docker-compose.yml", "ORDERS_URL: http://orders:8000", "ORDERS_URL: http://order:8000"),
+    breaks=[HEALTH, ORDER, SOLD_OUT, BAD_ORDERS], traffic=SOME_ORDERS, repo=REPO)
+
+# --- New: nothing is broken ------------------------------------------------
+
+new("order-4711", "no fault",
+    "A customer says the page for order 4711 only shows 'order not found'.",
+    "Nothing is broken. There is no order 4711: only a few orders exist, and their numbers are much "
+    "lower. The shop correctly answers 404. The customer probably has the wrong number.",
+    (lambda: visit("GET", "/orders/4711"), lambda: None, lambda: None), traffic=SOME_ORDERS)
+
+def typing_mistakes():
+    for query in ("SELECT * FROM customers", "SELECT total FROM orders"):
+        compose("exec", "-T", "db", "sh", "-c", f"psql -U shop -d shop -c '{query}' || true")
+
+new("database-errors", "no fault",
+    "There are errors in the database log. Are customers affected?",
+    "Nothing is broken and no customer is affected. Someone typed two wrong queries by hand: one for a "
+    "table 'customers' that doesn't exist and one for a column 'total' that doesn't exist. The services "
+    "don't use either of them, and all requests succeeded.",
+    (typing_mistakes, lambda: None, lambda: None), traffic=SOME_ORDERS)
 
 
 # --- Was it fixed? ---------------------------------------------------------

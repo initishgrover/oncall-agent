@@ -2,7 +2,7 @@
 
 An AI agent that investigates a broken app, finds the cause and proposes a tested fix.
 
-**Status: Step 5 of 8.** The agent works, and there are 30 incidents to measure it on. See [ROADMAP.md](ROADMAP.md).
+**Status: Step 5 of 8.** The agent works, and there are 50 incidents to measure it on. See [ROADMAP.md](ROADMAP.md).
 
 ## The demo shop
 
@@ -75,22 +75,23 @@ call to inventory failed. The first service to complain is often not the one tha
 
 ## Incidents
 
-There are 30 realistic incidents, 15 basic and 15 hard. `python3 scripts/incident.py list`
-shows them all.
+There are 50 realistic incidents: 15 basic, 15 hard and 20 new.
+`python3 scripts/incident.py list` shows them all.
 
 | Kind | How many | What a good agent does |
 |---|---|---|
-| Wrong settings, stopped services, bugs, forgotten locks | 18 | Fixes the cause |
-| Two problems, and only one is in its power | 1 | Fixes that one, and hands over the other |
-| Problems its tools can't fix | 8 | Says so, and tells a person what to do |
-| Nothing is broken now | 3 | Says so, and changes nothing |
+| Wrong settings, stopped services, bugs, forgotten locks | 29 | Fixes the cause |
+| Two problems, and only one is in its power | 2 | Fixes that one, and hands over the other |
+| Problems its tools can't fix | 14 | Says so, and tells a person what to do |
+| Nothing is broken now | 5 | Says so, and changes nothing |
 
 The hard ones have two problems at once, misleading clues, mistakes in the repo itself (so
-redeploying doesn't help) or bad data.
+redeploying doesn't help) or bad data. The new ones are the fair test: they were written after
+the agent was last improved, so it wasn't tuned on them.
 
 | Command | What it does |
 |---|---|
-| `python3 scripts/incident.py test` | Breaks and fixes all of them. Should say `30 of 30 incidents work`. |
+| `python3 scripts/incident.py test` | Breaks and fixes all of them. Should say `50 of 50 incidents work`. |
 | `python3 scripts/incident.py break checkout-down` | Break the shop |
 | `python3 scripts/incident.py check checkout-down` | Is it fixed yet? |
 | `python3 scripts/incident.py fix checkout-down` | Give up and apply the known fix |
@@ -188,7 +189,7 @@ shop's data before each incident:
 ```bash
 python scripts/evaluate.py --check-judge
 python scripts/evaluate.py
-python scripts/evaluate.py --level hard
+python scripts/evaluate.py --level new
 ```
 
 A run counts as solved only if the outcome is right, the report names the true cause, and
@@ -197,7 +198,8 @@ second, stronger model judges the report, and `--check-judge` tests that judge o
 we already know the answer to.
 
 A fact-checker also compares each report with what the agent's tools really returned, to
-find details the agent made up. These are counted separately and don't change the score.
+find details the agent may have made up. It is sometimes wrong, so read its flags as hints.
+They don't change the score.
 To run only the fact-checker again on saved reports, which costs about two cents:
 
 ```bash
@@ -211,6 +213,13 @@ python scripts/evaluate.py --recheck-facts results/20261230-230124-normal.json
 | The agent looked for a database trigger, and Postgres answered with an empty list because the read-only user isn't allowed to see triggers there. The agent reported that none exist. | New tool `describe_table`, which shows them |
 | It fixed the first problem it found and explained the second one away. | It must now explain every symptom before it reports |
 | It couldn't test its own fixes. | New tool `test_shop` |
+
+With these changes, the three hard incidents it had failed passed twice each (6 of 6). That
+isn't a fair score, because the changes were made with those incidents in mind.
+
+The fact-checker needed work too. At first it flagged 14 of 15 reports, mostly wrongly,
+because it couldn't see approvals or what the tools do. Then it named claims as invented and
+argued against itself while explaining why. Now it must write down the evidence first.
 
 To see that the score reacts to a worse agent, give it bad instructions:
 
@@ -237,7 +246,7 @@ services/common.py       logs, request IDs, metrics, calls between services
 services/*/main.py       the three services
 scripts/check_shop.py    checks that the shop works
 scripts/incident.py      breaks the shop and checks the fix
-scripts/incidents.py     the 30 incidents (contains the answers)
+scripts/incidents.py     the 50 incidents (contains the answers)
 scripts/breaking.py      the ways to break the shop
 scripts/check_tools.py   checks the agent's tools (contains the answers)
 agent/server.py          the tools

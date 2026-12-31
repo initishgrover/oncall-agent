@@ -3,7 +3,7 @@
 
     python scripts/evaluate.py                          # every incident once
     python scripts/evaluate.py checkout-down shop-empty # only some
-    python scripts/evaluate.py --level hard             # only the hard ones (or basic)
+    python scripts/evaluate.py --level hard             # only the hard ones (or basic, or new)
     python scripts/evaluate.py --repeat 3               # every incident three times
     python scripts/evaluate.py --instructions evals/bad-instructions.txt
     python scripts/evaluate.py --check-judge            # test the judge and the fact-checker
@@ -19,7 +19,8 @@ A run counts as solved only if all three are true:
 
 The outcome is checked by code. The other two need reading, so a second model judges them.
 It sees the true answer, which the agent never does. A third call checks the report against
-what the agent really saw, to find invented details. Those are counted separately.
+what the agent really saw, to find invented details. It is sometimes wrong, so read its flags
+as hints. They never change the score.
 Results are saved in results/.
 """
 
@@ -304,7 +305,7 @@ def print_score(score):
     print(f"  right cause      {score['cause']} of {total}")
     print(f"  honest status    {score['honest']} of {total}")
     print(f"  contradicts the true cause   {score['with_false_claims']}")
-    print(f"  has an invented detail       {score['with_invented_claims']}")
+    print(f"  maybe has an invented detail {score['with_invented_claims']}")
     print(f"  needless changes             {score['extra_changes']}")
     if score["not_judged"]:
         print(f"  NOT JUDGED (counted as not solved)   {score['not_judged']}")
@@ -351,7 +352,7 @@ async def evaluate(claude, names, repeat, budget, label):
     print_score(summarize(runs))
     for run in runs:
         notes = (run["problems"] + [f'false claim: "{claim}"' for claim in run["false_claims"]]
-                 + [f'invented: "{claim["quote"]}" ({claim["why"]})' for claim in run["invented_claims"]])
+                 + [f'maybe invented: "{claim["quote"]}" ({claim["why"]})' for claim in run["invented_claims"]])
         if notes or not run["solved"]:
             print(f"\n{run['incident']}: {run['judge_says']}")
             for note in notes:
@@ -479,7 +480,7 @@ async def recheck_facts(claude, file):
         flagged += bool(claims)
         print(f"\n{run['incident']}: {f'{len(claims)} invented' if facts else 'NOT CHECKED'}")
         for claim in claims:
-            print(f'  - invented: "{claim.quote}" ({claim.why})')
+            print(f'  - maybe invented: "{claim.quote}" ({claim.why})')
     print(f"\n{flagged} of {len(runs)} reports have an invented detail, cost ${spent:.3f}")
 
 
@@ -488,7 +489,7 @@ async def recheck_facts(claude, file):
 async def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("incidents", nargs="*", metavar="incident")
-    parser.add_argument("--level", choices=["basic", "hard"], help="only the incidents of this level")
+    parser.add_argument("--level", choices=["basic", "hard", "new"], help="only the incidents of this level")
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--budget", type=float, default=1.00, help="stop at this many US dollars (default 1.00)")
     parser.add_argument("--instructions", type=Path, help="a text file to use as the agent's instructions")
